@@ -30,25 +30,25 @@ L2 全文（按需，体积大，有生命周期）
 
 三套机制：
 
-| 机制 | 发生了什么 |
-|---|---|
-| **确定性卸载** | 已加载 concept 的 `okf_read` 输出，在足够轮次后或显式 `okf_unload` 时，被替换为紧凑占位符（标题 + 类型 + 描述）。无需调用 LLM。陈旧的检索结果同样老化（保留最近一次检索）。 |
-| **去重（deduplication）** | 同一个 concept 被读取两次时，只保留最新一次的全文；同词重复搜索同理只保留最新结果；较早的读取折叠为"已去重"占位符。 |
-| **软提醒（soft nudge）** | 当留存的 OKF 内容超过阈值，会在最后一条用户消息上锚定一行提醒（绝不新增消息）。 |
+| 机制                            | 发生了什么                                                                                                                                                                      |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **确定性卸载**            | 已加载 concept 的 `okf_read` 输出，在足够轮次后或显式 `okf_unload` 时，被替换为紧凑占位符（标题 + 类型 + 描述）。无需调用 LLM。陈旧的检索结果同样老化（保留最近一次检索）。 |
+| **去重（deduplication）** | 同一个 concept 被读取两次时，只保留最新一次的全文；同词重复搜索同理只保留最新结果；较早的读取折叠为"已去重"占位符。                                                             |
+| **软提醒（soft nudge）**  | 当留存的 OKF 内容超过阈值，会在最后一条用户消息上锚定一行提醒（绝不新增消息）。                                                                                                 |
 
 保护机制：最近的 `keepRecent` 次读取和 `protectedConcepts` glob 永不自动卸载；显式 `okf_unload` 优先级最高。所有重写只发生在出站消息——真实历史永不改变。
 
 ## 工具一览
 
-| 工具 | 参数 | 返回 |
-|---|---|---|
-| `okf_list` | `bundle?`、`path?` | 某个 bundle 或子目录的索引（仅标题 + 描述） |
-| `okf_read` | `id` 或 `ids: [...]`、`bundle?` | concept 的完整 markdown（单个，或批量整体加载）+ 出/入边引用元数据 + 末尾一行"用完请 okf_unload"引导 |
-| `okf_search` | `query`、`bundle?`、`maxResults?` | 先搜元数据（title/description/tags），仅当无匹配时回退搜正文；返回精简引用 + 一行片段，绝不返回全文 |
-| `okf_write` | `id`、`type?`、`title?`、`description?`、`tags?`、`body?`、`bundle?`、`mode?` | 新建 / 更新 / 删除 concept。`update`（默认）只改传入字段；`delete` 删除文件、移除其 `index.md` 条目并记入 `log.md` |
-| `okf_validate` | `id?` 或 `all: true`、`bundle?` | 只读校验报告（概念级；`all:true` 还含 bundle 级）；每个问题附带一条可直接运行的 `okf_write(...)` 修复命令 |
-| `okf_unload` | `id?` 或 `all: true`、`bundle?` | 标记 concept 立即卸载 |
-| `okf_refs` | `id`、`bundle?` | 查询某个 concept 的引用图谱（谁引用了它 + 它引用了谁），仅元数据、不加载正文。用于影响分析（"改这个表会影响谁？"） |
+| 工具             | 参数                                                                                          | 返回                                                                                                                       |
+| ---------------- | --------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `okf_list`     | `bundle?`、`path?`                                                                        | 某个 bundle 或子目录的索引（仅标题 + 描述）                                                                                |
+| `okf_read`     | `id` 或 `ids: [...]`、`bundle?`                                                         | concept 的完整 markdown（单个，或批量整体加载）+ 出/入边引用元数据 + 末尾一行"用完请 okf_unload"引导                       |
+| `okf_search`   | `query`、`bundle?`、`maxResults?`                                                       | 先搜元数据（title/description/tags），仅当无匹配时回退搜正文；返回精简引用 + 一行片段，绝不返回全文                        |
+| `okf_write`    | `id`、`type?`、`title?`、`description?`、`tags?`、`body?`、`bundle?`、`mode?` | 新建 / 更新 / 删除 concept。`update`（默认）只改传入字段；`delete` 删除文件、移除其 `index.md` 条目并记入 `log.md` |
+| `okf_validate` | `id?` 或 `all: true`、`bundle?`                                                         | 只读校验报告（概念级；`all:true` 还含 bundle 级）；每个问题附带一条可直接运行的 `okf_write(...)` 修复命令              |
+| `okf_unload`   | `id?` 或 `all: true`、`bundle?`                                                         | 标记 concept 立即卸载                                                                                                      |
+| `okf_refs`     | `id`、`bundle?`                                                                           | 查询某个 concept 的引用图谱（谁引用了它 + 它引用了谁），仅元数据、不加载正文。用于影响分析（"改这个表会影响谁？"）         |
 
 `okf_validate` 按规则检查每个 concept 并对每个问题给出修复命令——它本身绝不写文件，运行它建议的 `okf_write` 命令即可：
 
@@ -87,10 +87,11 @@ okf manifest                                 # 给非 opencode Agent 的规则�
 已发布到 [npm](https://www.npmjs.com/package/opencode-okf-context)，包名 `opencode-okf-context`：
 
 ```bash
-opencode plugin opencode-okf-context@latest --global
+opencode plugin add opencode-okf-context@latest        # opencode 2.x
+opencode plugin opencode-okf-context@latest --global   # opencode 1.x
 ```
 
-或手动加到 `~/.config/opencode/opencode.json`：
+或手动加到 `~/.config/opencode/opencode.json`（两代通用）：
 
 ```json
 { "plugin": ["opencode-okf-context@latest"] }
@@ -99,8 +100,14 @@ opencode plugin opencode-okf-context@latest --global
 验证 7 个工具已注册：
 
 ```bash
+# opencode 1.x
 opencode debug agent build | grep okf   # -> okf_list/read/search/write/validate/unload/refs: true
+# opencode 2.x（没有 `debug agent build`）：插件正常加载、无失败日志
+opencode run --standalone --print-logs --log-level info "列出我的 okf 知识库" 2>&1 \
+  | grep -iE 'loading plugin.*okf|failed to load plugin.*okf'
 ```
+
+> **兼容性：** 同一份构建同时支持 opencode 1.x 和 2.x——模块默认导出为 `{ id, setup, server }`（2.x 调 `setup`，1.x 调 `server`）。opencode 2.x 不再接受 1.x 的函数式导出（报 `Expected object at ["default"]`），因此 **0.3.0 及更早版本在 opencode 2.x 上无法加载**——请升级。在 2.x 上，若把本地仓库路径写进 `plugin: [...]`，必须写**包目录**（单个文件路径会被拒绝："configured plugin path must be a directory"）。
 
 > **关于包名：** 社区有一个独立的 `opencode-okf` 包，专注于 OKF bundle 的*创作与校验*。本插件（`opencode-okf-context`）与之互补——管*读取与上下文管理*。两者可同时安装、互不冲突。
 
@@ -154,7 +161,7 @@ opencode debug agent build | grep okf   # -> okf_list/read/search/write/validate
 
 ```bash
 bun install
-bun test            # 168 个测试
+bun test            # 190 个测试（含 tests/v2.test.ts：opencode 2.x 适配层）
 bunx tsc --noEmit   # 类型检查
 ```
 
@@ -167,7 +174,7 @@ bun run build       # tsup 打包 JS（yaml 已 bundle）+ tsc 生成 d.ts
 npm publish         # 需先 npm login
 ```
 
-`@opencode-ai/plugin` 作为 peerDependency 由 opencode 运行时提供，包本身运行时零外部依赖。
+`@opencode-ai/plugin` 作为 peerDependency 由 opencode 运行时提供，包本身运行时零外部依赖。opencode 2.x 适配层（`src/v2.ts`）只从 `@opencode/plugin`（devDependency）导入*类型*，不会多打包任何东西。
 
 ## 范围 / 不做的事（v1）
 

@@ -5,7 +5,7 @@ Read this before making changes.
 
 ## What this project is
 
-`opencode-okf-context` is an [OpenCode](https://opencode.ai) plugin (v0.3.0, MIT) that brings
+`opencode-okf-context` is an [OpenCode](https://opencode.ai) plugin (v0.3.1, MIT) that brings
 **progressive disclosure** and **use-and-unload** semantics to [OKF (Open Knowledge Format)](https://github.com/GoogleCloudPlatform/knowledge-catalog)
 knowledge bundles. It lets an agent read a whole knowledge base without permanently bloating its
 context window. Knowledge bases can live in the project, be declared via `bundles`, or be
@@ -15,6 +15,11 @@ Core idea: unlike [DCP](https://github.com/Opencode-DCP/opencode-dynamic-context
 prunes via LLM summaries), this plugin exploits OKF's native structure (`description` frontmatter,
 `index.md`) to do **deterministic, zero-extra-token** disclosure/unloading. It rewrites message
 history *on the way to the LLM* only — it never mutates the real session history.
+
+**One build, two plugin generations:** the module default export is `{ id, setup, server }` —
+opencode 2.x calls `setup(ctx)` and hooks are registered imperatively on that context; opencode 1.x
+calls `server(input, options)` and receives a `Hooks` object. 2.x rejects the 1.x function-style
+default export (`Expected object at ["default"]`), which is why ≤ 0.3.0 do not load there.
 
 > **Companion, not competitor:** there is a separate community `opencode-okf` package focused on
 > *authoring & validating* OKF bundles. This plugin handles *reading & context management* only.
@@ -26,13 +31,15 @@ history *on the way to the LLM* only — it never mutates the real session histo
 - **Build:** [tsup](https://tsup.egoist.dev) (bundles to a single self-contained JS) + `tsc` (`.d.ts`).
 - **Plugin SDK:** `@opencode-ai/plugin` / `@opencode-ai/sdk` — **peerDependencies provided by the
   opencode runtime**; the published package has **zero external runtime deps** (even `yaml` is bundled).
+- **opencode 2.x SDK:** `@opencode/plugin` — a devDependency used for *types only* (`v2.ts`,
+  `tools.ts`); the imports are erased at build, so nothing extra is bundled.
 
 ```bash
 bun install
-bun test            # 168 tests across core / messages / write / validate / search / robustness / integration / version / sync / unload-dataset / prompt-trigger / cli / defaults / reload-e2e / compaction-e2e / efficiency-e2e (opt-in)
+bun test            # 190 tests across core / messages / v2 (opencode 2.x adapter) / write / validate / search / robustness / integration / version / sync / unload-dataset / prompt-trigger / cli / defaults / reload-e2e / compaction-e2e / efficiency-e2e (opt-in)
 bunx tsc --noEmit   # type-check (must pass before any commit)
 bun run build       # tsup -> dist/index.js (single self-contained file) + tsc d.ts
-npm pack            # produces opencode-okf-context-0.3.0.tgz
+npm pack            # produces opencode-okf-context-0.3.1.tgz
 ```
 
 **Always run `bun test` + `bunx tsc --noEmit` before committing.** Do not commit if either fails.
@@ -41,7 +48,13 @@ npm pack            # produces opencode-okf-context-0.3.0.tgz
 
 ```
 src/
-  index.ts        plugin entry: wires discovery + tools + transform hooks
+  index.ts        plugin entry — ONE default export { id, setup, server } for two generations:
+                  1.x OkfPlugin(input, options) returns Hooks (tool, experimental.chat.*.transform);
+                  2.x setup(ctx) registers ctx.tool.transform + ctx.session.hook("context").
+                  createRuntime() holds the shared handlers + the discovery loader
+  v2.ts           opencode 2.x adapter: the single `session.context` event → a 1.x-shaped view for
+                  transformOutbound; writes results back as NEW objects (2.x hands hooks the very
+                  part objects core built for the request — never mutate them in place)
   discovery.ts    bundle scanning & OKF concept parsing (fs traversal here; parsing pure)
   frontmatter.ts  YAML frontmatter split / serialize (uses `yaml` package)
   config.ts       layered okf.jsonc loading (JSONC strip + deep merge) + RemoteSource schema
@@ -56,10 +69,13 @@ src/
                   duration/commit/bundles, success included, rotated at 512KB, NEVER
                   containing the remote URL (ssh URLs embed user@host; git errors are
                   sanitized too); setSyncDebug(cfg.debug) mirrors lines to stderr
-  state.ts        in-memory bundle cache + per-session unload/nudge state (singleton)
+  state.ts        in-memory bundle cache + per-session unload/nudge state (PluginState class;
+                  module singleton `state` for 1.x + tests, one instance per project dir under 2.x)
   registry.ts     bundle/concept resolution, placeholders, glob matching (pure, dependency-free)
   indexing.ts     L0 manifest + L1 index rendering (auto-synthesizes missing index.md)
-  tools.ts        thin tool() wrappers over operations.ts — tool descriptions live here (wording contract)
+  tools.ts        tool specs (descriptions + arg specs — the wording contract) over operations.ts,
+                  rendered two ways: 1.x tool() records (zod) and 2.x tool values
+                  ({ name, description, input: JSON Schema, options: { codemode: false } })
   operations.ts   shared op layer: business logic of the 7 tools + dual-syntax rendering
                   (syntax "tool" = plugin output, byte-identical; "cli" = shell-style hints,
                   footer that never mentions okf_unload) + read intake control (fields/section/maxChars)
@@ -71,28 +87,34 @@ src/
   validate.ts     concept- + bundle-level validation rules + link extraction (pure)
   messages.ts     outbound transform: dedup (reads + searches) + auto/manual unload + search-result aging + soft nudge
   version.ts      PLUGIN_VERSION — self-reported in manifest/overview/validate (synced to package.json by test)
-tests/            core, messages (unload/dedup/nudge), write, validate, search, robustness, integration,
-                  version, sync (real local git repos via file:// URLs), unload-dataset, prompt-trigger,
-                  cli, defaults, reload-e2e, compaction-e2e, efficiency-e2e (opt-in)
+tests/            core, messages (unload/dedup/nudge), v2 (opencode 2.x adapter: module shape, tool
+                  parity, setup() on a mock context, outbound-only rewrite), write, validate, search,
+                  robustness, integration, version, sync (real local git repos via file:// URLs),
+                  unload-dataset, prompt-trigger, cli, defaults, reload-e2e, compaction-e2e,
+                  efficiency-e2e (opt-in)
 benchmark/        stress benchmark + hit-rate measurement for the intranet sharing deck:
                   stress.ts (S0 script baseline via real python subprocess / S1 no-unload /
                   S2 defaults), baseline_reader.py, hitrate.ts (placeholder fact-retention);
                   outputs results*.md / hitrate.md — NOT part of `bun test` (run manually)
 fixtures/sample-bundle/   a 3-concept OKF bundle for dogfooding & tests
-.opencode/plugin/okf.ts   local-dev re-export so the plugin dogfoods in this repo
+.opencode/plugin/okf.ts   local-dev re-export (default object + OkfPlugin) so the plugin dogfoods
+                  in this repo; when a same-id copy sits in the global plugin dir, 2.x keeps the
+                  global one and reports this one as `Duplicate plugin ID`
 ```
 
 ### The three disclosure layers (how context is managed)
 
-- **L0 manifest** — always in the system prompt (`index.ts` system.transform). Bundle list + counts.
+- **L0 manifest** — always in the system prompt (`index.ts` system.transform; 2.x: `system` inside
+  the `session.context` hook — `v2.ts`). Bundle list + counts.
 - **L1 index** — on demand via `okf_list`. Titles + descriptions only (no full bodies).
 - **L2 full text** — on demand via `okf_read`. Full concept enters context; has a lifetime.
 
 After N user turns (default 4) or on `okf_unload`, an L2 `okf_read` output is replaced by a compact
-placeholder (title + type + description) in the **outbound** messages only (`messages.ts`). The real
-history is untouched.
+placeholder (title + type + description) in the **outbound** messages only (`messages.ts`; 2.x runs
+the same pass on a 1.x-shaped view of the `session.context` messages — `v2.ts`). The real history
+is untouched.
 
-## The 7 tools (registered in `tools.ts` `buildTools`)
+## The 7 tools (`buildToolSpecs` → `buildTools` for 1.x / `buildV2Tools` for 2.x, in `tools.ts`)
 
 | tool | purpose |
 |---|---|
@@ -189,6 +211,18 @@ keeps it in sync with package.json.
    never write auth tokens into okf.jsonc — `auth: "env:VARNAME"` reads them from the
    environment at sync time. Sync failures must always degrade (cache / skip), never break
    plugin load.
+8. **2.x hooks receive the real objects.** `session.context` hands the plugin the very message/part
+   objects core built for the request, so `rewriteV2Messages` must return NEW objects for anything
+   it changed (untouched messages keep their identity). The outbound-only guarantee depends on it —
+   never mutate an event's parts in place.
+9. **`options: { codemode: false }` is load-bearing** on 2.x. With Code Mode the model calls plugin
+   tools through a generic `execute` tool and results are merged, so the transform can no longer
+   find `okf_read` output to unload.
+10. **State is per project directory on 2.x** — `setup` runs once per location and one server can
+    host several, so each gets its own `PluginState`. 1.x and the tests share the singleton `state`.
+11. **opencode 2.x keeps the FIRST plugin per id** in boot order (global file slot before project
+    plugins before configured packages) and reports later ones as `Duplicate plugin ID` — it does
+    not merge them.
 
 ## Testing patterns
 
@@ -225,13 +259,34 @@ plugin's core promise, don't ship a regression:
    arms use `opencode run --pure` = plugin off). Run after ANY change to placeholder
    wording (`placeholderFor`, `searchPlaceholder`, `searchDedupPlaceholder`, read footer)
    or the L0 manifest.
-5. **Full suite + typecheck**: `bun test` + `bunx tsc --noEmit` (currently 168 tests).
+5. **`tests/v2.test.ts`** — opencode 2.x adapter: module shape for both generations, tool parity
+   (descriptions / args / execution identical to 1.x), `setup()` on a mock 2.x context, and
+   `rewriteV2Messages` outbound-only checks on deep-frozen inputs. Required after any change to
+   `src/v2.ts`, `src/index.ts` or `src/tools.ts`.
+6. **Full suite + typecheck**: `bun test` + `bunx tsc --noEmit` (currently 190 tests).
 
 Prompt wording is a *contract*: `tests/prompt-trigger.test.ts` static guards pin the exact
 wording (reactive/proactive triggers, bilingual phrases, decision guide, `okf_search`
 scenario-first description); the search placeholders' anti-reload-loop wording is pinned in
 `tests/messages.test.ts`. If a wording change is intentional, update the guards in the
 same commit.
+
+### Live E2E on a real opencode (after the gates above)
+
+- **opencode 2.x:** `npm pack` → extract the tarball → in a scratch project (with an `okf.jsonc`
+  using `unload.afterTurns: 1`, `debug: true`) list the **extracted package directory** in the
+  scratch project's `.opencode/opencode.json` `plugin: [...]`. A configured local path MUST be a
+  directory — a single `.js` file logs "configured plugin path must be a directory" and silently
+  loads nothing. Run `opencode run --standalone --print-logs --log-level warn --format json`, then
+  continue with `-s <id>` (the session id comes from the first run's JSON events). Assert the
+  `[opencode-okf] … -> N chars` / `deduped=… unloaded=…` lines, that the model quotes the
+  placeholder on a later turn, and that `opencode session export <id>` still shows the FULL
+  okf_read output (storage untouched). `opencode session delete <id>` the test session afterwards.
+- **opencode 1.x regression:** keep a scratch copy of the 1.18.25 binary (GitHub release zip) and
+  isolate it with `XDG_CONFIG_HOME` / `XDG_DATA_HOME` / `XDG_CACHE_HOME` — `OPENCODE_CONFIG_DIR`
+  alone does NOT hide the global config on 1.x. `--log-level` is uppercase there (`WARN`), and
+  stored messages live in `opencode.db` (table `part`, JSON column `data`).
+- `opencode plugin list` (2.x) does not show file plugins, so it cannot verify this plugin.
 
 ### Test dataset (fixtures/unload-bundle/)
 
@@ -253,9 +308,10 @@ validates config keys (`enabled`, `scan`, `bundles`, `remotes`, `disclosure`, `u
 
 ## Build artifacts (gitignored — never commit)
 
-`dist/`, `release/`, `*.tgz`, `*.tar.gz` are build products regenerated from source.
+`dist/`, `*.tgz`, `*.tar.gz` are build products regenerated from source.
 **Distribution is npm-only** (the intranet pulls the package from its npm registry): the offline
-tarball was discontinued (2026-09) — do not rebuild one; `release/` is a leftover local artifact.
+tarball was discontinued (2026-09) — do not rebuild one (the leftover `release/` dir and old
+tarballs were deleted 2026-12).
 
 ## Commit & push
 

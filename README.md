@@ -87,10 +87,11 @@ okf manifest                                 # rule-file snippet for non-opencod
 Published on [npm](https://www.npmjs.com/package/opencode-okf-context) as `opencode-okf-context`:
 
 ```bash
-opencode plugin opencode-okf-context@latest --global
+opencode plugin add opencode-okf-context@latest        # opencode 2.x
+opencode plugin opencode-okf-context@latest --global   # opencode 1.x
 ```
 
-or add it to `~/.config/opencode/opencode.json`:
+or add it to `~/.config/opencode/opencode.json` (either generation):
 
 ```json
 { "plugin": ["opencode-okf-context@latest"] }
@@ -99,8 +100,14 @@ or add it to `~/.config/opencode/opencode.json`:
 Verify the 7 tools registered:
 
 ```bash
+# opencode 1.x
 opencode debug agent build | grep okf   # -> okf_list/read/search/write/validate/unload/refs: true
+# opencode 2.x (no `debug agent build`): the plugin loads and reports no failure
+opencode run --standalone --print-logs --log-level info "list my okf bundles" 2>&1 \
+  | grep -iE 'loading plugin.*okf|failed to load plugin.*okf'
 ```
+
+> **Compatibility:** one build loads on both opencode 1.x and 2.x — the module default export is `{ id, setup, server }` (2.x calls `setup`, 1.x calls `server`). opencode 2.x rejects the 1.x function-style export with `Expected object at ["default"]`, so **versions ≤ 0.3.0 do not load on opencode 2.x** — upgrade. On 2.x, a *local* checkout listed in `plugin: [...]` must be the package **directory** (a single-file path is rejected: "configured plugin path must be a directory").
 
 > **Package name:** there's a separate community `opencode-okf` package for *authoring & validating* OKF bundles. This plugin (`opencode-okf-context`) is complementary — it handles *reading & context management*. Both install together without conflict.
 
@@ -154,7 +161,7 @@ Auto-scan skips build/VCS directories (`node_modules`, `dist`, `.git`, …) and 
 
 ```bash
 bun install
-bun test            # 168 tests
+bun test            # 190 tests (incl. tests/v2.test.ts for the opencode 2.x adapter)
 bunx tsc --noEmit   # type-check
 ```
 
@@ -167,7 +174,7 @@ bun run build       # tsup bundles JS (yaml bundled) + tsc emits d.ts
 npm publish         # npm login first
 ```
 
-`@opencode-ai/plugin` is a peerDependency provided by the opencode runtime, so the package has zero external runtime dependencies.
+`@opencode-ai/plugin` is a peerDependency provided by the opencode runtime, so the package has zero external runtime dependencies. The opencode 2.x adapter (`src/v2.ts`) only imports *types* from `@opencode/plugin` (a devDependency), so nothing extra is bundled.
 
 ## Scope / non-goals (v1)
 

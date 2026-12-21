@@ -30,13 +30,20 @@ import {
   placeholderFor,
   resolveConcept,
 } from "./registry.js";
-import { state } from "./state.js";
+import { state, type PluginState } from "./state.js";
 
 const OKF_READ_TOOL = "okf_read";
 const OKF_SEARCH_TOOL = "okf_search";
 
 export interface TransformInput {
   messages: Array<{ info: Message; parts: Part[] }>;
+}
+
+/** What one outbound pass changed, for logging/debugging. */
+export interface TransformCounts {
+  deduped: number;
+  unloaded: number;
+  nudged: boolean;
 }
 
 /** A located okf_read tool part within the message array. */
@@ -72,13 +79,19 @@ const NUDGE_TAG = "%%okf-nudge%%";
 /**
  * Apply unload/dedup/nudge transformations to the outbound messages (in place).
  * Returns counts for logging/debugging.
+ *
+ * `st` is the plugin state that owns this session's unload bookkeeping. It defaults
+ * to the module singleton (one plugin instance per process, the opencode 1.x model);
+ * opencode 2.x hosts several project directories in one server and passes the
+ * per-directory instance instead.
  */
 export function transformOutbound(
   input: TransformInput,
   cfg: OkfConfig,
   bundles: Bundle[],
   sessionID: string,
-): { deduped: number; unloaded: number; nudged: boolean } {
+  st: PluginState = state,
+): TransformCounts {
   const slots = collectReadSlots(input);
   let deduped = 0;
   let unloaded = 0;
@@ -112,7 +125,7 @@ export function transformOutbound(
     for (const s of order) {
       // Manual unload always wins (even over keepRecent / protectedConcepts):
       // the model explicitly asked to release this concept.
-      if (state.isUnloaded(sessionID, s.key)) {
+      if (st.isUnloaded(sessionID, s.key)) {
         const freed = s.outputChars;
         replaceOutput(input, s, placeholderText(cfg, bundles, s, freed));
         unloaded++;
@@ -166,7 +179,7 @@ export function transformOutbound(
         retainedChars += (part.state as ToolStateCompleted).output.length;
       }
     }
-    const sess = state.session(sessionID);
+    const sess = st.session(sessionID);
     const userTurns = countUserMessages(input);
     if (
       retainedChars > cfg.nudge.threshold &&
