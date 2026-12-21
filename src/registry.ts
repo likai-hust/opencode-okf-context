@@ -123,6 +123,30 @@ export function dedupPlaceholder(bundleName: string, id: string): string {
   return `[OKF] earlier read of "${id}" deduplicated — the latest full text is retained below; no action is needed. Reload later with okf_read(id: "${id}", bundle: "${bundleName}") only if needed.`;
 }
 
+const PLACEHOLDER_HEADS = [
+  'concept "',
+  "batch of ",
+  'earlier read of "',
+  'search results for "',
+  'earlier okf_search for "',
+];
+
+/**
+ * Does `text` look like an OKF placeholder — an unloaded read (single or batch), a
+ * deduplicated read, a released or deduplicated search? Every placeholder in
+ * messages.ts / here starts with `[OKF] ` followed by one of these heads; a real
+ * okf_read / okf_search output never does (reads start with a `# title` header).
+ *
+ * Hosts that release history durably (DSH shadows the old tool result with a new
+ * event) use this to recognize results they have already released, so a released
+ * slot is never processed twice and never counts as retained context.
+ */
+export function isOkfPlaceholder(text: string): boolean {
+  if (!text.startsWith("[OKF] ")) return false;
+  const rest = text.slice("[OKF] ".length);
+  return PLACEHOLDER_HEADS.some((h) => rest.startsWith(h));
+}
+
 /** Build a sorted list of (concept) entries for an index. */
 export function listConceptsForIndex(
   bundle: Bundle,

@@ -161,7 +161,7 @@ opencode run --standalone --print-logs --log-level info "列出我的 okf 知识
 
 ```bash
 bun install
-bun test            # 190 个测试（含 tests/v2.test.ts：opencode 2.x 适配层）
+bun test            # 210 个测试（含 tests/v2.test.ts：opencode 2.x 适配层；tests/dsh.test.ts：DSH 适配层）
 bunx tsc --noEmit   # 类型检查
 ```
 
@@ -175,6 +175,14 @@ npm publish         # 需先 npm login
 ```
 
 `@opencode-ai/plugin` 作为 peerDependency 由 opencode 运行时提供，包本身运行时零外部依赖。opencode 2.x 适配层（`src/v2.ts`）只从 `@opencode/plugin`（devDependency）导入*类型*，不会多打包任何东西。
+
+## 另有：DSH 版
+
+同一份核心也能作为 [DSH（DeepSeek Harness）](https://www.npmjs.com/package/@deepseek-ai/dsh) 插件运行——[`packages/dsh-plugin-okf-context`](./packages/dsh-plugin-okf-context)（`dsh-plugin-okf-context`，用 `bun run build:dsh` 构建）：同样的 7 个工具、同样的 L0 清单、同样的 `okf.jsonc` schema（分层：`$DSH_HOME/okf.jsonc` → `<项目>/.dsh/okf.jsonc` → 插件行 config）。有一处明示的差异：DSH 没有纯出站钩子，所以那边的卸载是**持久的 surface 遮挡**——每释放一次读取就追加一条替换 `tool/result` 事件（原始行永不编辑；遮挡在会话续接后依然生效）。详见该包的 [README](./packages/dsh-plugin-okf-context/README.zh-CN.md) / [English](./packages/dsh-plugin-okf-context/README.md)。
+
+```bash
+dsh plugin --profile <name> add dsh-plugin-okf-context
+```
 
 ## 范围 / 不做的事（v1）
 

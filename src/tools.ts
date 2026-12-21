@@ -21,7 +21,7 @@
  * Tools return strings (opencode renders tool output as text). okf_read output is what the
  * messages-transform layer later replaces with placeholders — it is the only output we track.
  */
-import { tool } from "@opencode-ai/plugin";
+import { tool, type ToolDefinition } from "@opencode-ai/plugin";
 import type { Info as V2ToolInfo } from "@opencode/plugin/promise/tool";
 import {
   listOp,
@@ -69,7 +69,9 @@ export interface ToolSpec<A extends Record<string, any> = any> {
 async function requireBundles(st: PluginState): Promise<Bundle[]> {
   const bundles = await st.ensureLoaded();
   if (bundles.length === 0) {
-    throw new Error("No OKF bundles found. Put markdown files with YAML frontmatter (type: ...) in your project, or configure bundles in .opencode/okf.jsonc.");
+    throw new Error(
+      "No OKF bundles found. Put markdown files with YAML frontmatter (type: ...) in your project, or configure bundles in the host's okf.jsonc (.opencode/okf.jsonc for opencode, .dsh/okf.jsonc for DSH).",
+    );
   }
   return bundles;
 }
@@ -244,9 +246,14 @@ export function jsonArgs(args: Record<string, ArgSpec>): V2ToolInfo["input"] {
   return schema as V2ToolInfo["input"];
 }
 
-/** opencode 1.x registration: `{ okf_list: tool(...), ... }` returned from the plugin function. */
-export function buildTools(cfg: OkfConfig, st: PluginState = state) {
-  const tools: Record<string, ReturnType<typeof tool>> = {};
+/**
+ * opencode 1.x registration: `{ okf_list: tool(...), ... }` returned from the plugin function.
+ * The return type is spelled out: an inferred one would name zod's internals through
+ * whichever zod copy the SDK resolves, which breaks declaration emit when another
+ * dependency hoists a different zod to the top of node_modules.
+ */
+export function buildTools(cfg: OkfConfig, st: PluginState = state): Record<string, ToolDefinition> {
+  const tools: Record<string, ToolDefinition> = {};
   for (const spec of buildToolSpecs(cfg, st)) {
     tools[spec.name] = tool({
       description: spec.description,

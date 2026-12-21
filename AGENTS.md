@@ -21,25 +21,35 @@ opencode 2.x calls `setup(ctx)` and hooks are registered imperatively on that co
 calls `server(input, options)` and receives a `Hooks` object. 2.x rejects the 1.x function-style
 default export (`Expected object at ["default"]`), which is why ≤ 0.3.0 do not load there.
 
+**One core, two hosts:** the same discovery/tools/unload core also ships as a **DSH (DeepSeek
+Harness) plugin** — `packages/dsh-plugin-okf-context` (v0.1.0, adapter source in `src/dsh/`), see "The DSH
+edition" below. The host-agnostic runtime lives in `src/runtime.ts` (`createOkfRuntime`); the
+opencode entry and the DSH entry are thin bindings around it.
+
 > **Companion, not competitor:** there is a separate community `opencode-okf` package focused on
 > *authoring & validating* OKF bundles. This plugin handles *reading & context management* only.
 
 ## Tech stack & commands
 
-- **Language:** TypeScript (strict, ESM, ESNext, Node 18+).
+- **Language:** TypeScript (strict, ESM, ESNext, Node 18+; the DSH bundle targets Node 24).
 - **Runtime/dev:** [Bun](https://bun.sh) — `bun install`, `bun test`.
 - **Build:** [tsup](https://tsup.egoist.dev) (bundles to a single self-contained JS) + `tsc` (`.d.ts`).
 - **Plugin SDK:** `@opencode-ai/plugin` / `@opencode-ai/sdk` — **peerDependencies provided by the
   opencode runtime**; the published package has **zero external runtime deps** (even `yaml` is bundled).
 - **opencode 2.x SDK:** `@opencode/plugin` — a devDependency used for *types only* (`v2.ts`,
   `tools.ts`); the imports are erased at build, so nothing extra is bundled.
+- **DSH SDK:** `@deepseek-ai/{cordis,schemastery,dsh-agent,dsh-llm,dsh-session,dsh-session-store,
+  dsh-system-prompt,dsh-tools}` (`0.3.0-rc.4` / `~4.2.1` / `~3.20.1`) — root devDependencies used for
+  types and tests; the DSH bundle keeps them **external** (peerDependencies provided by the harness).
 
 ```bash
 bun install
-bun test            # 190 tests across core / messages / v2 (opencode 2.x adapter) / write / validate / search / robustness / integration / version / sync / unload-dataset / prompt-trigger / cli / defaults / reload-e2e / compaction-e2e / efficiency-e2e (opt-in)
+bun test            # 210 tests across core / messages / v2 (opencode 2.x adapter) / dsh (DSH adapter) / write / validate / search / robustness / integration / version / sync / unload-dataset / prompt-trigger / cli / defaults / reload-e2e / compaction-e2e / efficiency-e2e (opt-in)
 bunx tsc --noEmit   # type-check (must pass before any commit)
-bun run build       # tsup -> dist/index.js (single self-contained file) + tsc d.ts
-npm pack            # produces opencode-okf-context-0.3.1.tgz
+bun run build       # tsup -> dist/index.js (single self-contained file) + tsc d.ts    (opencode)
+bun run build:dsh   # tsup -> packages/dsh-plugin-okf-context/lib/index.js                    (DSH)
+bun run build:all   # both
+npm pack            # produces opencode-okf-context-0.3.1.tgz (run inside packages/dsh-plugin-okf-context for the DSH package)
 ```
 
 **Always run `bun test` + `bunx tsc --noEmit` before committing.** Do not commit if either fails.
@@ -51,10 +61,23 @@ src/
   index.ts        plugin entry — ONE default export { id, setup, server } for two generations:
                   1.x OkfPlugin(input, options) returns Hooks (tool, experimental.chat.*.transform);
                   2.x setup(ctx) registers ctx.tool.transform + ctx.session.hook("context").
-                  createRuntime() holds the shared handlers + the discovery loader
+                  createRuntime() holds only the opencode handlers; discovery/loading is the
+                  shared runtime.ts (also used by the DSH host)
+  runtime.ts      host-agnostic runtime: createOkfRuntime(directory, cfg, st, tag) → { loadBundles,
+                  logTransform, log } + the discovery loader (configured bundles, remote sync +
+                  remoteBundleEntries, discoverBundles, st.setBundles). One per directory.
   v2.ts           opencode 2.x adapter: the single `session.context` event → a 1.x-shaped view for
                   transformOutbound; writes results back as NEW objects (2.x hands hooks the very
                   part objects core built for the request — never mutate them in place)
+  dsh/index.ts    DSH (DeepSeek Harness) adapter = a Cordis plugin: named exports name/inject/Config/
+                  apply(ctx, config); registers the 7 tools via defineTool (parameters in DSH's
+                  per-property DSL — toParameterSpec), the L0 manifest as a systemPrompt.section
+                  (order 3200, re-read every assembly), and the agent/created + agent/pre-step
+                  listeners that run the unload pass; one runtime per working directory
+  dsh/surface.ts  pure DSH unload plumbing: buildSessionView (surface events → 1.x-shaped view),
+                  planStep (runs transformOutbound, diffs → ReleasePlan + nudge), releaseAppendArgs /
+                  applyReleases (one `tool/result` append with surfaceOp {op:"replace"} per release,
+                  content only) — see "The DSH edition"
   discovery.ts    bundle scanning & OKF concept parsing (fs traversal here; parsing pure)
   frontmatter.ts  YAML frontmatter split / serialize (uses `yaml` package)
   config.ts       layered okf.jsonc loading (JSONC strip + deep merge) + RemoteSource schema
@@ -88,10 +111,23 @@ src/
   messages.ts     outbound transform: dedup (reads + searches) + auto/manual unload + search-result aging + soft nudge
   version.ts      PLUGIN_VERSION — self-reported in manifest/overview/validate (synced to package.json by test)
 tests/            core, messages (unload/dedup/nudge), v2 (opencode 2.x adapter: module shape, tool
-                  parity, setup() on a mock context, outbound-only rewrite), write, validate, search,
+                  parity, setup() on a mock context, outbound-only rewrite), dsh (DSH adapter:
+                  Cordis module shape, tool parity in DSH's parameter DSL, release appends committed
+                  through the REAL session-store surface fold, nudge as a plugin-sourced message,
+                  remote write guard over a file:// git remote), write, validate, search,
                   robustness, integration, version, sync (real local git repos via file:// URLs),
                   unload-dataset, prompt-trigger, cli, defaults, reload-e2e, compaction-e2e,
                   efficiency-e2e (opt-in)
+packages/dsh-plugin-okf-context/   the DSH edition as its own npm package (v0.1.0, name follows the
+                  community `dsh-plugin-<name>` convention — the plugin-market docs' example and the
+                  user's own dsh-plugin-git-ai; the Cordis `name` export / row id stays okf-context):
+                  package.json (dsh.bundle.patch, engines.dsh `>=0.3.0-rc.4 <0.4.0` — DSH checks it
+                  before downloading, else the @deepseek-ai/dsh* peer ranges —, @deepseek-ai/*
+                  peerDependencies), cordis.patch.yml (one insert row, id okf-context), tsup.config.ts
+                  (entry src/dsh/index.ts → lib/index.js, @deepseek-ai/* external, yaml + shared core
+                  bundled, createRequire banner), locale/{en,zh}.json (title/description on the
+                  Plugins page; exported as ./locale/*.json), README.md / README.zh-CN.md, LICENSE;
+                  lib/ is build output (gitignored)
 benchmark/        stress benchmark + hit-rate measurement for the intranet sharing deck:
                   stress.ts (S0 script baseline via real python subprocess / S1 no-unload /
                   S2 defaults), baseline_reader.py, hitrate.ts (placeholder fact-retention);
@@ -148,6 +184,65 @@ errors). Contracts that differ from the plugin, by design:
 - The CLI must run on plain Node 18 (not just Bun): the tsup CLI entry carries a
   `createRequire` banner because bundled `yaml` CJS does `require("process")`.
 
+### The DSH edition (`packages/dsh-plugin-okf-context`)
+
+The same core as a **DSH (DeepSeek Harness) 0.3.0-rc.4** plugin — a Cordis plugin module
+(`src/dsh/index.ts`: named exports `name`, `inject`, `Config`, `apply(ctx, config)`) loaded through
+the package's `dsh.bundle.patch` (`cordis.patch.yml`, one row `{ id: okf-context, name:
+dsh-plugin-okf-context }`). Same 7 tools (identical names/descriptions/args/execution — pinned against
+`buildToolSpecs` in `tests/dsh.test.ts`), same L0 manifest, same `okf.jsonc` schema, same remote
+sync + read-only guard. What is host-specific:
+
+- **Config layers:** `$DSH_HOME/okf.jsonc` (default `~/.dsh`) → `<cwd>/.dsh/okf.jsonc` → the patch
+  row's `config` (`dshConfigPaths` + `loadConfigFromPaths`). The opencode paths are NOT read.
+- **Unload = durable surface shadowing, not an outbound rewrite.** DSH has no outbound-only hook
+  (`agent/request` is deprecated and must not change messages): everything the model sees has to be
+  in the session log. At every `agent/pre-step` (prepend, after `next()`), `buildSessionView`
+  projects the surface (`tool/call` is log-only; `tool/result` for okf_read/okf_search only; results
+  that are already `[OKF] …` placeholders — `isOkfPlaceholder` — are skipped for good) plus the
+  incoming batch into a 1.x-shaped view, `planStep` runs the shared `transformOutbound`, and every
+  changed output becomes ONE append: `session.append("tool/result", { ...data, message: frozen
+  replacement }, { surfaceOp: { op: "replace", startSeq, endSeq }, sourceEventSeqs: [seq] })`. The
+  session store's validator allows this only for a node still on the surface and only for a content
+  change (`assertToolResultRewrite`) — the same mechanism as DSH's own
+  `dsh-compaction-tool-result-pruner`. **Original rows are never edited**; the shadowing survives
+  `--session-id` resume (append-only history). A failing append never fails the step — it logs
+  `[dsh-plugin-okf-context] release pass failed: …` and returns the decision untouched.
+- **Nudge** enters the step as a plugin-sourced, frozen user message (`source.kind: "okf-context"`,
+  declared via `declare module "@deepseek-ai/dsh-llm"` `MessageSourceMap`) appended to the admitted
+  batch — DSH requires model-visible content to be logged. Only human prompts (`source.kind`
+  undefined or `"user"`) count as user turns.
+- **Tools dispatch on the calling agent's cwd** (`exec.agent.session.header.cwd`): registered once
+  per boot, one runtime per directory (like opencode 2.x). A thrown operation error (e.g. the
+  remote write guard) is turned by DSH's runner into an `Error: …` isError result, so the model sees
+  the reason.
+- **Debug** goes to stderr as `[dsh-plugin-okf-context] okf_read -> N chars` /
+  `deduped=… unloaded=… nudged=… shadowed=N freed=… chars` (no logger dependency).
+- **Build:** `bun run build:dsh` → `packages/dsh-plugin-okf-context/lib/index.js` (plain-Node ESM, so it
+  needs the same `createRequire` banner as the CLI entry — a live DSH run failed with `Dynamic
+  require of "process" is not supported` without it; always smoke-import the bundle with
+  `node --input-type=module -e "await import('<abs>/lib/index.js')"` before a live run). The
+  `@deepseek-ai/*` imports stay external and resolve from the profile's node_modules.
+
+**Live E2E on a real DSH (isolated — never touch the user's `~/.dsh`):**
+
+```bash
+export DSH_HOME=/tmp/okf-dsh-e2e/home DSH_TELEMETRY_DISABLED=1   # + DEEPSEEK_API_KEY in-process (headless profile has no LLM rows → default route deepseek-official)
+dsh plugin --profile headless add "$PWD/packages/dsh-plugin-okf-context"   # pnpm link: — auto-initializes the profile and registers the bundle
+cd <project: copy of fixtures/unload-bundle as kb/ + .dsh/okf.jsonc { unload: { afterTurns: 1, keepRecent: 1 }, debug: true }>
+dsh --profile headless --json "…okf_read tables/orders…"            # --json NDJSON; first line carries sessionId
+dsh --profile headless --session-id <id> "…"                        # next turn → stderr: shadowed=1 freed=N chars
+```
+
+Assert: the tool_call events, the `[dsh-plugin-okf-context]` stderr lines, that on a later "quote it
+verbatim, no tools" turn the model quotes the `[OKF] concept "tables/orders" auto-unloaded…`
+placeholder, and that the stored log
+(`$DSH_HOME/sessions/<cwd>/session-<id>/session.v4.jsonl.zstd`, decode with Node `zlib.zstdDecompressSync`)
+still holds the original `tool/result` rows at full length followed by the `surfaceOp.op === "replace"`
+rows. `--patch <path>` overlays are for row overrides; for a local package use `dsh plugin add <abs path>`.
+Upgrade note: `npm i -g @deepseek-ai/dsh@latest` under npm 11 skips native build scripts — re-run
+with `--allow-scripts=@deepseek-ai/dsh-subprocess-local,koffi,node-pty,protobufjs`.
+
 ## OKF format essentials (v0.2)
 
 Per the [official SPEC](https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md):
@@ -199,10 +294,12 @@ keeps it in sync with package.json.
    the rest are read from disk and preserved. This is what makes `okf_validate`'s fix commands safe
    to run. Do not regress it to full overwrite. After any write, call `state.markStale()` so the
    in-memory bundle cache refreshes.
-4. **Never mutate real session history.** All unload/dedup/nudge happens in the *outbound* transform
-   (`messages.ts`) only.
+4. **Never mutate real session history.** On opencode, all unload/dedup/nudge happens in the
+   *outbound* transform (`messages.ts`) only. On DSH there is no outbound hook, so the pass appends
+   replacement events instead (convention 12) — never edit an existing event there either.
 5. **`yaml` is bundled**, not a runtime dep. `tsup.config.ts` marks `yaml` and `@opencode-ai/*` as
-   `noExternal` to produce a self-contained single file.
+   `noExternal` to produce a self-contained single file (the DSH bundle bundles `yaml` + the shared
+   core, keeps `@deepseek-ai/*` external).
 6. **Config is layered** (global → env → project → plugin options), deep-merged via `mergeConfig`.
    Arrays are replaced, not concatenated.
 7. **Remote bundles are read-only.** `remotes` sync git-hosted knowledge bases into a shared
@@ -223,6 +320,20 @@ keeps it in sync with package.json.
 11. **opencode 2.x keeps the FIRST plugin per id** in boot order (global file slot before project
     plugins before configured packages) and reports later ones as `Duplicate plugin ID` — it does
     not merge them.
+12. **DSH releases are surface replacements, append-only.** `applyReleases` emits one
+    `tool/result` per released slot with `surfaceOp: { op: "replace", startSeq: seq, endSeq: seq }`
+    and `sourceEventSeqs: [seq]`, changing ONLY `message.content` (frozen via `freezeMessage`).
+    Anything else fails the store's validator ("may change only content") — `tests/dsh.test.ts`
+    commits through the real `foldSurface` to prove it. Never mutate an event's `data` in place;
+    never append for a slot that is already a placeholder (idempotence is part of the contract).
+13. **Plain-Node ESM bundles need the `createRequire` banner** (CLI entry and the DSH bundle): the
+    bundled `yaml` CJS does `require("process")`, which throws `Dynamic require of "process" is not
+    supported` under Node ESM. Bun (opencode) tolerates it, so only a plain-Node import catches it.
+14. **DSH tool parameters are a per-property DSL, not JSON Schema** (`toParameterSpec`:
+    `{ type, required?: true, description?, enum?, items? }`), and `defineTool`'s type-level
+    `InferArgs` recursion does not terminate for a dynamic schema — call it through the loose cast.
+    Keep names/descriptions/args identical to `buildToolSpecs` (parity is pinned in
+    `tests/dsh.test.ts` and `tests/v2.test.ts`).
 
 ## Testing patterns
 
@@ -263,7 +374,14 @@ plugin's core promise, don't ship a regression:
    (descriptions / args / execution identical to 1.x), `setup()` on a mock 2.x context, and
    `rewriteV2Messages` outbound-only checks on deep-frozen inputs. Required after any change to
    `src/v2.ts`, `src/index.ts` or `src/tools.ts`.
-6. **Full suite + typecheck**: `bun test` + `bunx tsc --noEmit` (currently 190 tests).
+6. **`tests/dsh.test.ts`** — DSH adapter: Cordis module shape + config layers (isolated
+   `DSH_HOME`), tool parity in DSH's parameter DSL, release appends committed through the REAL
+   session-store surface fold (replacement accepted, tampered `turn` rejected, idempotence,
+   `okf_unload` wins over keepRecent), nudge as a plugin-sourced message, and the remote write
+   guard over a `file://` git remote (isolated `OKF_REMOTE_CACHE`). Required after any change to
+   `src/dsh/*`, `src/runtime.ts`, `src/tools.ts`, `src/registry.ts` (placeholders), or
+   `src/messages.ts`. It does NOT catch plain-Node import failures — see the live DSH E2E below.
+7. **Full suite + typecheck**: `bun test` + `bunx tsc --noEmit` (currently 210 tests).
 
 Prompt wording is a *contract*: `tests/prompt-trigger.test.ts` static guards pin the exact
 wording (reactive/proactive triggers, bilingual phrases, decision guide, `okf_search`
@@ -308,7 +426,7 @@ validates config keys (`enabled`, `scan`, `bundles`, `remotes`, `disclosure`, `u
 
 ## Build artifacts (gitignored — never commit)
 
-`dist/`, `*.tgz`, `*.tar.gz` are build products regenerated from source.
+`dist/`, `packages/*/lib/`, `*.tgz`, `*.tar.gz` are build products regenerated from source.
 **Distribution is npm-only** (the intranet pulls the package from its npm registry): the offline
 tarball was discontinued (2026-09) — do not rebuild one (the leftover `release/` dir and old
 tarballs were deleted 2026-12).
@@ -317,4 +435,5 @@ tarballs were deleted 2026-12).
 
 - Default branch: `main`. Commits to `main` are pushed to `origin` on request.
 - Do not commit failing tests or type errors. Do not commit build artifacts.
-- Keep `README.md` and `README.zh-CN.md` in sync (they mirror each other section-for-section).
+- Keep `README.md` and `README.zh-CN.md` in sync (they mirror each other section-for-section) —
+  at the root AND in `packages/dsh-plugin-okf-context/`.

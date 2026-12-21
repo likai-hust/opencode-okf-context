@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "OKF knowledge access",
+    "description": "Progressive disclosure and use-and-unload for OKF knowledge bundles: okf_list, okf_read, okf_search, okf_write, okf_validate, okf_unload and okf_refs keep read concepts from occupying the context window."
+  }
+}

@@ -13,78 +13,29 @@
  *     (`tool`, `experimental.chat.system.transform`, `experimental.chat.messages.transform`).
  *   - opencode 2.x: `setup(ctx)` registers the same behavior imperatively
  *     (`ctx.tool.transform`, `ctx.session.hook("context")`), through the adapter in v2.ts.
+ *
+ * Discovery/loading is shared with the DSH host through runtime.ts.
  */
-import { resolve } from "node:path";
 import type { Plugin, Hooks, PluginInput } from "@opencode-ai/plugin";
 import type { Plugin as V2Plugin } from "@opencode/plugin/promise/plugin";
 import type { ToolHooks } from "@opencode/plugin/promise/tool";
 import { loadConfig, type OkfConfig } from "./config.js";
-import { discoverBundles } from "./discovery.js";
 import { renderManifest } from "./indexing.js";
 import { buildTools, buildV2Tools } from "./tools.js";
-import { transformOutbound, type TransformCounts } from "./messages.js";
+import { transformOutbound } from "./messages.js";
 import { transformV2Context, type V2ContextEvent } from "./v2.js";
-import { remoteBundleEntries, setSyncDebug, syncRemotes, syncWarnLine } from "./sync.js";
+import { createOkfRuntime } from "./runtime.js";
+import { setSyncDebug } from "./sync.js";
 import { PluginState, state } from "./state.js";
-import type { Bundle } from "./types.js";
 
 export const PLUGIN_ID = "opencode-okf-context";
 
 /**
  * Everything bound to one project directory + config + state: the handlers behind the
- * 1.x hooks and the 2.x registrations.
+ * 1.x hooks and the 2.x registrations. Bundle discovery lives in the shared runtime.
  */
 function createRuntime(directory: string, cfg: OkfConfig, st: PluginState) {
-  // Discovery loader: discovers bundles (remote-synced + scan + configured) and caches them.
-  async function discover(): Promise<Bundle[]> {
-    if (!cfg.enabled) {
-      st.setBundles([]);
-      return [];
-    }
-    const configured: Array<{ path: string; name?: string; origin?: "config" | "remote" }> =
-      cfg.bundles.map((b) => ({
-        path: resolve(directory, b.path),
-        name: b.name,
-      }));
-    // Remote knowledge sources: sync (clone/update, network failures degrade to the
-    // shared cache) and register the bundle roots found inside the checkout.
-    if (cfg.remotes.length > 0) {
-      const results = await syncRemotes(cfg.remotes, "always", undefined, directory);
-      for (const r of results) {
-        if (r.status === "cached" || r.status === "failed") {
-          // eslint-disable-next-line no-console
-          console.error(syncWarnLine(r));
-        }
-      }
-      configured.push(...(await remoteBundleEntries(results)));
-    }
-    const bundles = await discoverBundles({
-      projectRoot: directory,
-      scan: cfg.scan.enabled,
-      maxDepth: cfg.scan.maxDepth,
-      configured,
-    });
-    st.setBundles(bundles);
-    return bundles;
-  }
-  // Register the loader so any hook/tool can trigger lazy discovery via the state.
-  st.setLoader(discover);
-
-  /** Load bundles; re-discover if a concurrent okf_write marked the cache stale meanwhile. */
-  async function loadBundles(): Promise<Bundle[]> {
-    const bundles = await st.ensureLoaded();
-    if (bundles.length === 0 || st.isLoaded) return bundles;
-    return st.ensureLoaded();
-  }
-
-  function logTransform(result: TransformCounts): void {
-    if (cfg.debug && (result.deduped || result.unloaded || result.nudged)) {
-      // eslint-disable-next-line no-console
-      console.error(
-        `[opencode-okf] deduped=${result.deduped} unloaded=${result.unloaded} nudged=${result.nudged}`,
-      );
-    }
-  }
+  const { loadBundles, logTransform } = createOkfRuntime(directory, cfg, st);
 
   /** L0 manifest, appended to the system prompt (1.x: `experimental.chat.system.transform`). */
   async function onSystemTransform(_input: unknown, output: { system: string[] }): Promise<void> {

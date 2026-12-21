@@ -205,13 +205,17 @@ export function configPaths(projectDir: string): string[] {
   return paths;
 }
 
-/** Load + merge all config layers. Missing files are ignored. */
-export async function loadConfig(
-  projectDir: string,
+/**
+ * Load + merge the config layers at `paths` (low → high precedence), then `options` on
+ * top. Missing files are ignored, malformed layers are skipped. Hosts other than
+ * opencode (DSH) pass their own path list — see `dshConfigPaths` in dsh/index.ts.
+ */
+export async function loadConfigFromPaths(
+  paths: string[],
   options: Record<string, unknown> = {},
 ): Promise<OkfConfig> {
   let cfg = DEFAULT_CONFIG;
-  for (const p of configPaths(projectDir)) {
+  for (const p of paths) {
     try {
       if (!(await exists(p))) continue;
       const raw = await readFile(p, "utf8");
@@ -224,6 +228,14 @@ export async function loadConfig(
   // Plugin options from opencode.json take the highest precedence.
   cfg = mergeConfig(cfg, options);
   return cfg;
+}
+
+/** Load + merge all config layers. Missing files are ignored. */
+export async function loadConfig(
+  projectDir: string,
+  options: Record<string, unknown> = {},
+): Promise<OkfConfig> {
+  return loadConfigFromPaths(configPaths(projectDir), options);
 }
 
 /**

@@ -1,0 +1,71 @@
+{
+  "name": "dsh-plugin-okf-context",
+  "version": "0.1.0",
+  "description": "DSH (DeepSeek Harness) plugin: progressive disclosure + use-and-unload for OKF (Open Knowledge Format) knowledge bundles — the dsh counterpart of opencode-okf-context.",
+  "type": "module",
+  "license": "MIT",
+  "author": "likai-hust",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/likai-hust/opencode-okf-context.git",
+    "directory": "packages/dsh-plugin-okf-context"
+  },
+  "homepage": "https://github.com/likai-hust/opencode-okf-context/tree/main/packages/dsh-plugin-okf-context#readme",
+  "bugs": {
+    "url": "https://github.com/likai-hust/opencode-okf-context/issues"
+  },
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "dsh-plugin",
+    "dsh-bundle",
+    "okf",
+    "open-knowledge-format",
+    "progressive-disclosure",
+    "context-management",
+    "context-window",
+    "knowledge-base",
+    "llm",
+    "agent"
+  ],
+  "main": "lib/index.js",
+  "exports": {
+    ".": {
+      "default": "./lib/index.js"
+    },
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./locale/*.json": "./locale/*.json",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib/index.js",
+    "lib/index.js.map",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "README.md",
+    "README.zh-CN.md",
+    "LICENSE"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "engines": {
+    "node": ">=24.22.3",
+    "dsh": ">=0.3.0-rc.4 <0.4.0"
+  },
+  "scripts": {
+    "build": "cd ../.. && bun run build:dsh",
+    "prepublishOnly": "cd ../.. && bun run build:dsh"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "~4.2.1",
+    "@deepseek-ai/dsh-agent": "^0.3.0-rc.4",
+    "@deepseek-ai/dsh-llm": "^0.3.0-rc.4",
+    "@deepseek-ai/dsh-session": "^0.3.0-rc.4",
+    "@deepseek-ai/dsh-system-prompt": "^0.3.0-rc.4",
+    "@deepseek-ai/dsh-tools": "^0.3.0-rc.4",
+    "@deepseek-ai/schemastery": "~3.20.1"
+  }
+}

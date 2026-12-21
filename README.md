@@ -161,7 +161,7 @@ Auto-scan skips build/VCS directories (`node_modules`, `dist`, `.git`, …) and 
 
 ```bash
 bun install
-bun test            # 190 tests (incl. tests/v2.test.ts for the opencode 2.x adapter)
+bun test            # 210 tests (incl. tests/v2.test.ts for the opencode 2.x adapter and tests/dsh.test.ts for the DSH adapter)
 bunx tsc --noEmit   # type-check
 ```
 
@@ -175,6 +175,14 @@ npm publish         # npm login first
 ```
 
 `@opencode-ai/plugin` is a peerDependency provided by the opencode runtime, so the package has zero external runtime dependencies. The opencode 2.x adapter (`src/v2.ts`) only imports *types* from `@opencode/plugin` (a devDependency), so nothing extra is bundled.
+
+## Also: the DSH edition
+
+The same core also runs as a plugin for [DSH (DeepSeek Harness)](https://www.npmjs.com/package/@deepseek-ai/dsh) — [`packages/dsh-plugin-okf-context`](./packages/dsh-plugin-okf-context) (`dsh-plugin-okf-context`, built with `bun run build:dsh`): the same 7 tools, the same L0 manifest, the same `okf.jsonc` schema (layers: `$DSH_HOME/okf.jsonc` → `<project>/.dsh/okf.jsonc` → plugin row config). One documented difference: DSH has no outbound-only hook, so unload there is **durable surface shadowing** — a replacement `tool/result` event is appended per released read (original rows are never edited; the shadowing survives a session resume). See the package's [README](./packages/dsh-plugin-okf-context/README.md) / [简体中文](./packages/dsh-plugin-okf-context/README.zh-CN.md).
+
+```bash
+dsh plugin --profile <name> add dsh-plugin-okf-context
+```
 
 ## Scope / non-goals (v1)
 

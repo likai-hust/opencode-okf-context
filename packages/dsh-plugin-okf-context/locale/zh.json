@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "OKF 知识访问",
+    "description": "为 OKF 知识包提供渐进式披露与用完即卸：okf_list、okf_read、okf_search、okf_write、okf_validate、okf_unload、okf_refs 七个工具，读过的概念不再长期占用上下文窗口。"
+  }
+}

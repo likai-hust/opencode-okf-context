@@ -1,0 +1,9 @@
+# dsh-plugin-okf-context bundle patch: mount the OKF knowledge-access plugin.
+#
+# A bundle patch is applied after every earlier layer of the profile. Rows a user adds
+# to the profile's own cordis.patch.yml (or passes with `--patch`) can target this row
+# by id to override its config; the row's `config` is the top okf.jsonc layer
+# ($DSH_HOME/okf.jsonc → <cwd>/.dsh/okf.jsonc → config).
+- insert:
+    - id: okf-context
+      name: dsh-plugin-okf-context
