@@ -113,7 +113,7 @@ opencode run --standalone --print-logs --log-level info "列出我的 okf 知识
 
 ## 配置
 
-分层加载（深度合并，后者覆盖前者）：`~/.config/opencode/okf.jsonc` → `$OPENCODE_CONFIG_DIR/okf.jsonc` → `<项目>/.opencode/okf.jsonc` → `opencode.json` 里的插件选项。完整 schema 见 [`okf.schema.json`](./okf.schema.json)。
+分层加载（深度合并，后者覆盖前者）：`~/.agents/okf.jsonc`（跨 agent 共享层——一份文件同时配置 opencode、DSH、CLI）→ `~/.config/opencode/okf.jsonc` → `$OPENCODE_CONFIG_DIR/okf.jsonc` → `<项目>/.agents/okf.jsonc` → `<项目>/.opencode/okf.jsonc` → `opencode.json` 里的插件选项。完整 schema 见 [`okf.schema.json`](./okf.schema.json)。
 
 ```jsonc
 // .opencode/okf.jsonc
@@ -161,7 +161,7 @@ opencode run --standalone --print-logs --log-level info "列出我的 okf 知识
 
 ```bash
 bun install
-bun test            # 213 个测试（含 tests/v2.test.ts：opencode 2.x 适配层；tests/dsh.test.ts：DSH 适配层）
+bun test            # 216 个测试（含 tests/v2.test.ts：opencode 2.x 适配层；tests/dsh.test.ts：DSH 适配层）
 bunx tsc --noEmit   # 类型检查
 ```
 

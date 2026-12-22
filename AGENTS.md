@@ -44,7 +44,7 @@ opencode entry and the DSH entry are thin bindings around it.
 
 ```bash
 bun install
-bun test            # 213 tests across core / messages / v2 (opencode 2.x adapter) / dsh (DSH adapter) / write / validate / search / robustness / integration / version / sync / unload-dataset / prompt-trigger / cli / defaults / reload-e2e / compaction-e2e / efficiency-e2e (opt-in)
+bun test            # 216 tests across core / messages / v2 (opencode 2.x adapter) / dsh (DSH adapter) / write / validate / search / robustness / integration / version / sync / unload-dataset / prompt-trigger / cli / defaults / reload-e2e / compaction-e2e / efficiency-e2e (opt-in)
 bunx tsc --noEmit   # type-check (must pass before any commit)
 bun run build       # tsup -> dist/index.js (single self-contained file) + tsc d.ts    (opencode)
 bun run build:dsh   # tsup -> packages/dsh-plugin-okf-context/lib/index.js                    (DSH)
@@ -193,7 +193,10 @@ dsh-plugin-okf-context }`). Same 7 tools (identical names/descriptions/args/exec
 `buildToolSpecs` in `tests/dsh.test.ts`), same L0 manifest, same `okf.jsonc` schema, same remote
 sync + read-only guard. What is host-specific:
 
-- **Config layers:** `$DSH_HOME/okf.jsonc` (default `~/.dsh`) → `<cwd>/.dsh/okf.jsonc` → the patch
+- **Config layers:** `~/.agents/okf.jsonc` (shared cross-agent layer — the same file the
+  opencode edition and the CLI read, so one `.agents` config configures every host) →
+  `$DSH_HOME/okf.jsonc` (default `~/.dsh`) → `<cwd>/.agents/okf.jsonc` → `<cwd>/.dsh/okf.jsonc` →
+  the patch
   row's `config` (`dshConfigPaths` + `loadConfigFromPaths`). The opencode paths are NOT read.
 - **Unload = durable surface shadowing, not an outbound rewrite.** DSH has no outbound-only hook
   (`agent/request` is deprecated and must not change messages): everything the model sees has to be
@@ -312,8 +315,10 @@ keeps it in sync with package.json.
 5. **`yaml` is bundled**, not a runtime dep. `tsup.config.ts` marks `yaml` and `@opencode-ai/*` as
    `noExternal` to produce a self-contained single file (the DSH bundle bundles `yaml` + the shared
    core, keeps `@deepseek-ai/*` external).
-6. **Config is layered** (global → env → project → plugin options), deep-merged via `mergeConfig`.
-   Arrays are replaced, not concatenated.
+6. **Config is layered** (`~/.agents` shared → host global → env → project shared → host project →
+   plugin options; host layers override the shared `.agents` layers at the same level), deep-merged
+   via `mergeConfig`. Arrays are replaced, not concatenated. The CLI reads the project layers only
+   (`.agents` + `.okf.jsonc`) and keeps `write.enabled` off unless a layer sets it explicitly.
 7. **Remote bundles are read-only.** `remotes` sync git-hosted knowledge bases into a shared
    cache (`sync.ts`) and register them with `origin: "remote"`; `okf_write` refuses them (a
    `reset --hard` on the next sync would clobber local edits). Never weaken this guard, and
@@ -393,7 +398,7 @@ plugin's core promise, don't ship a regression:
    guard over a `file://` git remote (isolated `OKF_REMOTE_CACHE`). Required after any change to
    `src/dsh/*`, `src/runtime.ts`, `src/tools.ts`, `src/registry.ts` (placeholders), or
    `src/messages.ts`. It does NOT catch plain-Node import failures — see the live DSH E2E below.
-7. **Full suite + typecheck**: `bun test` + `bunx tsc --noEmit` (currently 213 tests).
+7. **Full suite + typecheck**: `bun test` + `bunx tsc --noEmit` (currently 216 tests).
 
 Prompt wording is a *contract*: `tests/prompt-trigger.test.ts` static guards pin the exact
 wording (reactive/proactive triggers, bilingual phrases, decision guide, `okf_search`

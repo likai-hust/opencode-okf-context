@@ -113,7 +113,7 @@ opencode run --standalone --print-logs --log-level info "list my okf bundles" 2>
 
 ## Configuration
 
-Layered (deep-merged; later layers override earlier): `~/.config/opencode/okf.jsonc` → `$OPENCODE_CONFIG_DIR/okf.jsonc` → `<project>/.opencode/okf.jsonc` → plugin options in `opencode.json`. Full schema: [`okf.schema.json`](./okf.schema.json).
+Layered (deep-merged; later layers override earlier): `~/.agents/okf.jsonc` (shared cross-agent layer — one file configures opencode, DSH, the CLI) → `~/.config/opencode/okf.jsonc` → `$OPENCODE_CONFIG_DIR/okf.jsonc` → `<project>/.agents/okf.jsonc` → `<project>/.opencode/okf.jsonc` → plugin options in `opencode.json`. Full schema: [`okf.schema.json`](./okf.schema.json).
 
 ```jsonc
 // .opencode/okf.jsonc
@@ -161,7 +161,7 @@ Auto-scan skips build/VCS directories (`node_modules`, `dist`, `.git`, …) and 
 
 ```bash
 bun install
-bun test            # 213 tests (incl. tests/v2.test.ts for the opencode 2.x adapter and tests/dsh.test.ts for the DSH adapter)
+bun test            # 216 tests (incl. tests/v2.test.ts for the opencode 2.x adapter and tests/dsh.test.ts for the DSH adapter)
 bunx tsc --noEmit   # type-check
 ```
 

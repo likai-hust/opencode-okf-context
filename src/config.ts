@@ -2,10 +2,13 @@
  * Layered configuration loading for opencode-okf.
  *
  * Lookup order (later layers override earlier, deep-merged):
- *   1. ~/.config/opencode/okf.jsonc            (global)
- *   2. $OPENCODE_CONFIG_DIR/okf.jsonc          (if env set)
- *   3. <project>/.opencode/okf.jsonc           (project)
- *   4. plugin options from opencode.json        (["opencode-okf", {...}])
+ *   1. ~/.agents/okf.jsonc                     (shared cross-agent layer — read by every
+ *                                              host, so one file configures opencode, DSH, …)
+ *   2. ~/.config/opencode/okf.jsonc            (opencode-specific global)
+ *   3. $OPENCODE_CONFIG_DIR/okf.jsonc          (if env set)
+ *   4. <project>/.agents/okf.jsonc             (shared project layer)
+ *   5. <project>/.opencode/okf.jsonc           (opencode-specific project layer)
+ *   6. plugin options from opencode.json        (["opencode-okf", {...}])
  *
  * The final object is normalized to a fully-populated OkfConfig with defaults filled in.
  */
@@ -189,9 +192,24 @@ export function mergeConfig(base: OkfConfig, override: unknown): OkfConfig {
   return merged;
 }
 
+/**
+ * The shared cross-agent config layers under `<home>/.agents/` — read by every host
+ * (opencode, DSH, the CLI) so one file configures all agents. Host-specific layers
+ * override them at the same level.
+ */
+export function sharedHomeConfigPaths(home: string = homedir()): string[] {
+  return [join(home, ".agents", "okf.jsonc"), join(home, ".agents", "okf.json")];
+}
+
+/** The shared cross-agent config layers under `<project>/.agents/`. */
+function sharedProjectConfigPaths(projectDir: string): string[] {
+  return [join(projectDir, ".agents", "okf.jsonc"), join(projectDir, ".agents", "okf.json")];
+}
+
 /** Candidate config file paths, in load order (low → high precedence). */
 export function configPaths(projectDir: string): string[] {
   const paths: string[] = [];
+  paths.push(...sharedHomeConfigPaths());
   const home = homedir();
   paths.push(join(home, ".config", "opencode", "okf.jsonc"));
   paths.push(join(home, ".config", "opencode", "okf.json"));
@@ -200,6 +218,7 @@ export function configPaths(projectDir: string): string[] {
     paths.push(join(envDir, "okf.jsonc"));
     paths.push(join(envDir, "okf.json"));
   }
+  paths.push(...sharedProjectConfigPaths(projectDir));
   paths.push(join(projectDir, ".opencode", "okf.jsonc"));
   paths.push(join(projectDir, ".opencode", "okf.json"));
   return paths;
@@ -239,34 +258,40 @@ export async function loadConfig(
 }
 
 /**
- * Config for the `okf` CLI. The opencode-layered paths (~/.config/opencode, .opencode/)
- * do not apply outside the plugin — the CLI reads <projectRoot>/.okf.jsonc (or .okf.json)
- * only, so the same knowledge bundle config can live next to the bundle.
+ * Config for the `okf` CLI. The host-layered paths (~/.config/opencode, ~/.agents at the
+ * HOME level, .opencode/, $DSH_HOME) do not apply outside the plugin — the CLI reads the
+ * PROJECT-local layers only, so the same knowledge bundle config can live next to the
+ * bundle and CI runs stay deterministic:
+ *   1. <project>/.agents/okf.jsonc   (shared cross-agent project layer)
+ *   2. <project>/.okf.jsonc          (CLI's own file)
  *
  * The CLI is READ-ONLY by default regardless of DEFAULT_CONFIG: writes must be enabled
- * either by an explicit `write.enabled: true` in the config file or by the --write flag
- * (the caller applies the flag on top of writeExplicitlyEnabled).
+ * either by an explicit `write.enabled: true` in ANY of those layers or by the --write
+ * flag (the caller applies the flag on top of writeExplicitlyEnabled).
  */
 export async function loadCliConfig(
   projectDir: string,
 ): Promise<{ cfg: OkfConfig; writeExplicitlyEnabled: boolean }> {
-  let fileJson: Record<string, unknown> | null = null;
-  for (const p of [join(projectDir, ".okf.jsonc"), join(projectDir, ".okf.json")]) {
+  let cfg = DEFAULT_CONFIG;
+  let writeExplicitlyEnabled = false;
+  const layers = [
+    ...sharedProjectConfigPaths(projectDir),
+    join(projectDir, ".okf.jsonc"),
+    join(projectDir, ".okf.json"),
+  ];
+  for (const p of layers) {
     try {
       if (!(await exists(p))) continue;
-      fileJson = JSON.parse(stripJsonc(await readFile(p, "utf8")));
-      break;
+      const fileJson = JSON.parse(stripJsonc(await readFile(p, "utf8")));
+      cfg = mergeConfig(cfg, fileJson);
+      const w = fileJson.write;
+      if (w && typeof w === "object" && (w as Record<string, unknown>).enabled === true) {
+        writeExplicitlyEnabled = true;
+      }
     } catch {
       /* malformed layer: skip */
     }
   }
-  let cfg = DEFAULT_CONFIG;
-  if (fileJson) cfg = mergeConfig(cfg, fileJson);
-  const writeExplicitlyEnabled =
-    !!fileJson &&
-    typeof fileJson.write === "object" &&
-    fileJson.write !== null &&
-    (fileJson.write as Record<string, unknown>).enabled === true;
   cfg = mergeConfig(cfg, { write: { enabled: writeExplicitlyEnabled } });
   return { cfg, writeExplicitlyEnabled };
 }

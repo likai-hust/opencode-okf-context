@@ -17,7 +17,8 @@
  *   - tools are registered once per boot and dispatch on the calling agent's working
  *     directory: one runtime per directory, like the per-directory state under opencode 2.x.
  *
- * Config: $DSH_HOME/okf.jsonc → <cwd>/.dsh/okf.jsonc → the plugin row's `config`
+ * Config: ~/.agents/okf.jsonc (shared cross-agent layer) → $DSH_HOME/okf.jsonc →
+ * <cwd>/.agents/okf.jsonc → <cwd>/.dsh/okf.jsonc → the plugin row's `config`
  * (same schema as the opencode plugin; deep-merged; see config.ts).
  */
 import { homedir } from "node:os";
@@ -42,7 +43,12 @@ import {
 import { SessionSeq, type Session, type SessionLogOffset } from "@deepseek-ai/dsh-session";
 import type {} from "@deepseek-ai/dsh-agent";
 import type {} from "@deepseek-ai/dsh-system-prompt";
-import { loadConfigFromPaths, DEFAULT_CONFIG, type OkfConfig } from "../config.js";
+import {
+  loadConfigFromPaths,
+  sharedHomeConfigPaths,
+  DEFAULT_CONFIG,
+  type OkfConfig,
+} from "../config.js";
 import { renderManifest } from "../indexing.js";
 import { createOkfRuntime, type OkfRuntime } from "../runtime.js";
 import { setSyncDebug } from "../sync.js";
@@ -90,8 +96,13 @@ export function dshHome(): string {
 export function dshConfigPaths(cwd: string): string[] {
   const home = dshHome();
   return [
+    // The shared cross-agent layer — the same files the opencode edition and the CLI
+    // read, so one .agents config configures every host. Host layers override it.
+    ...sharedHomeConfigPaths(),
     join(home, "okf.jsonc"),
     join(home, "okf.json"),
+    join(cwd, ".agents", "okf.jsonc"),
+    join(cwd, ".agents", "okf.json"),
     join(cwd, ".dsh", "okf.jsonc"),
     join(cwd, ".dsh", "okf.json"),
   ];

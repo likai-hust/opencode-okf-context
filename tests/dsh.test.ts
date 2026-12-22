@@ -23,7 +23,7 @@ import {
   type ToolCallId,
 } from "@deepseek-ai/dsh-llm";
 import { projectToolSchema, type ToolDefinition, type ToolRunContext } from "@deepseek-ai/dsh-tools";
-import { loadConfigFromPaths, DEFAULT_CONFIG } from "../src/config.js";
+import { loadConfigFromPaths, sharedHomeConfigPaths, DEFAULT_CONFIG } from "../src/config.js";
 import { isOkfPlaceholder } from "../src/registry.js";
 import { createOkfRuntime } from "../src/runtime.js";
 import { PluginState } from "../src/state.js";
@@ -162,32 +162,39 @@ describe("module shape (Cordis plugin)", () => {
     expect(Config).toBeDefined();
   });
 
-  test("config layers: $DSH_HOME/okf.jsonc → <cwd>/.dsh/okf.jsonc → row config", async () => {
+  test("config layers: ~/.agents → $DSH_HOME/okf.jsonc → <cwd>/.agents → .dsh → row config", async () => {
     const paths = dshConfigPaths("/p");
-    expect(paths[0]).toBe(join(process.env.DSH_HOME!, "okf.jsonc"));
-    expect(paths[2]).toBe(join("/p", ".dsh", "okf.jsonc"));
+    // The shared cross-agent layers come first (the same files opencode and the CLI read).
+    expect(paths.slice(0, 2)).toEqual(sharedHomeConfigPaths());
+    expect(paths[2]).toBe(join(process.env.DSH_HOME!, "okf.jsonc"));
+    expect(paths[4]).toBe(join("/p", ".agents", "okf.jsonc"));
+    expect(paths[6]).toBe(join("/p", ".dsh", "okf.jsonc"));
     // A home of its own, so the global layer written here leaks into no other test.
     const isolated = join(tmp, "home-layered");
     process.env.DSH_HOME = isolated;
     try {
       await mkdir(isolated, { recursive: true });
+      await mkdir(join(tmp, "layered", ".agents"), { recursive: true });
       await mkdir(join(tmp, "layered", ".dsh"), { recursive: true });
       const { writeFile } = await import("node:fs/promises");
       await writeFile(
         join(isolated, "okf.jsonc"),
         JSON.stringify({ unload: { afterTurns: 7 }, debug: true }),
       );
+      // The shared project layer: cross-agent defaults usable by opencode/DSH alike.
       await writeFile(
-        join(tmp, "layered", ".dsh", "okf.jsonc"),
+        join(tmp, "layered", ".agents", "okf.jsonc"),
         '{ "unload": { "afterTurns": 5 }, "protectedConcepts": ["tables/*"] } // jsonc',
       );
+      // The DSH-specific layer overrides the shared layer at the same level.
+      await writeFile(join(tmp, "layered", ".dsh", "okf.jsonc"), '{ "unload": { "afterTurns": 3 } }');
       const cfg = await loadConfigFromPaths(dshConfigPaths(join(tmp, "layered")), {
         unload: { keepRecent: 1 },
       });
-      expect(cfg.unload.afterTurns).toBe(5); // project layer wins over the global layer
+      expect(cfg.unload.afterTurns).toBe(3); // .dsh wins over the shared .agents layer
       expect(cfg.unload.keepRecent).toBe(1); // row config on top
-      expect(cfg.debug).toBe(true); // inherited from the global layer
-      expect(cfg.protectedConcepts).toEqual(["tables/*"]);
+      expect(cfg.debug).toBe(true); // inherited from the DSH home layer
+      expect(cfg.protectedConcepts).toEqual(["tables/*"]); // inherited from the shared layer
     } finally {
       process.env.DSH_HOME = join(tmp, "home");
     }

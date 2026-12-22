@@ -4,9 +4,19 @@
  */
 import { test, expect } from "bun:test";
 import { join } from "node:path";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { discoverBundles, parseConcept, conceptIdFromRelPath, isConceptFile, indexDeclaresBundle } from "../src/discovery.js";
 import { splitFrontmatter, serializeDoc } from "../src/frontmatter.js";
-import { mergeConfig, DEFAULT_CONFIG, stripJsonc } from "../src/config.js";
+import {
+  mergeConfig,
+  DEFAULT_CONFIG,
+  stripJsonc,
+  configPaths,
+  loadCliConfig,
+  loadConfigFromPaths,
+  sharedHomeConfigPaths,
+} from "../src/config.js";
 import { globMatch, normalizeId, describeConcept, conceptKey } from "../src/registry.js";
 
 const FIXTURE = join(import.meta.dir, "..", "fixtures", "sample-bundle");
@@ -132,4 +142,61 @@ test("describeConcept formats title + type + description", () => {
 
 test("conceptKey builds bundle::id", () => {
   expect(conceptKey("b", "a/b")).toBe("b::a/b");
+});
+
+
+// --- config layers: shared .agents / host / CLI -------------------------
+
+test("configPaths: shared .agents layers come first, project .agents before .opencode", () => {
+  const paths = configPaths("/proj");
+  expect(paths.slice(0, 2)).toEqual(sharedHomeConfigPaths());
+  const agentsIdx = paths.indexOf(join("/proj", ".agents", "okf.jsonc"));
+  const hostIdx = paths.indexOf(join("/proj", ".opencode", "okf.jsonc"));
+  expect(agentsIdx).toBeGreaterThan(0);
+  expect(hostIdx).toBeGreaterThan(agentsIdx);
+});
+
+test("project .agents/okf.jsonc is a shared layer beneath the host layer", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "okf-cfg-"));
+  try {
+    await mkdir(join(dir, ".agents"), { recursive: true });
+    await mkdir(join(dir, ".opencode"), { recursive: true });
+    await writeFile(join(dir, ".agents", "okf.jsonc"), '{ "scan": { "maxDepth": 2 }, "debug": true }');
+    await writeFile(join(dir, ".opencode", "okf.jsonc"), '{ "scan": { "maxDepth": 3 } }');
+    const cfg = await loadConfigFromPaths([
+      join(dir, ".agents", "okf.jsonc"),
+      join(dir, ".opencode", "okf.jsonc"),
+    ]);
+    expect(cfg.scan.maxDepth).toBe(3); // host layer overrides the shared layer
+    expect(cfg.debug).toBe(true); // inherited from the shared layer
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("loadCliConfig reads .agents + .okf.jsonc; write.enabled counts from either layer", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "okf-cli-"));
+  try {
+    await mkdir(join(dir, ".agents"), { recursive: true });
+    await writeFile(
+      join(dir, ".agents", "okf.jsonc"),
+      '{ "scan": { "maxDepth": 2 }, "write": { "enabled": true } }',
+    );
+    await writeFile(join(dir, ".okf.jsonc"), '{ "unload": { "afterTurns": 9 } }');
+    const { cfg, writeExplicitlyEnabled } = await loadCliConfig(dir);
+    expect(cfg.scan.maxDepth).toBe(2); // from the shared .agents layer
+    expect(cfg.unload.afterTurns).toBe(9); // from the CLI's own layer
+    expect(writeExplicitlyEnabled).toBe(true); // the shared layer enables writes
+    // No layer enables writes -> stays read-only even though defaults have write on.
+    const dir2 = await mkdtemp(join(tmpdir(), "okf-cli2-"));
+    try {
+      await writeFile(join(dir2, ".okf.jsonc"), '{ "unload": { "afterTurns": 9 } }');
+      const off = await loadCliConfig(dir2);
+      expect(off.writeExplicitlyEnabled).toBe(false);
+    } finally {
+      await rm(dir2, { recursive: true, force: true });
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
