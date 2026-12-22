@@ -135,7 +135,7 @@ Layered (deep-merged; later layers override earlier): `~/.config/opencode/okf.js
 }
 ```
 
-Auto-scan skips build/VCS directories (`node_modules`, `dist`, `.git`, …) and hidden directories — with one exception: **`.opencode` is scanned**, so bundles placed there (e.g. `.opencode/skill/`) are discovered automatically.
+Auto-scan skips build/VCS directories (`node_modules`, `dist`, `.git`, …) and hidden directories — with four exceptions: **`.opencode`, `.claude`, `.agents`, and `.okf` are scanned**, so bundles placed there (e.g. `.opencode/skill/`, `.claude/skills/`, or the OKF convention of a `.okf/` bundle at the repository root) are discovered automatically. A bundle rooted at the hidden dir itself is named without the leading dot (`okf`, not `.okf`). Frontmatter tolerates CRLF line endings and a blank first line before the opening `---`.
 
 ### Remote knowledge sources (git)
 
@@ -161,7 +161,7 @@ Auto-scan skips build/VCS directories (`node_modules`, `dist`, `.git`, …) and 
 
 ```bash
 bun install
-bun test            # 210 tests (incl. tests/v2.test.ts for the opencode 2.x adapter and tests/dsh.test.ts for the DSH adapter)
+bun test            # 213 tests (incl. tests/v2.test.ts for the opencode 2.x adapter and tests/dsh.test.ts for the DSH adapter)
 bunx tsc --noEmit   # type-check
 ```
 

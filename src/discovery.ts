@@ -45,11 +45,14 @@ const SKIP_DIRS = new Set([
 ]);
 
 /**
- * Hidden directories that ARE scanned. `.opencode` is opencode's config dir but commonly
- * hosts skill/knowledge bundles (e.g. `.opencode/skill/`), so it is traversed like any
- * other directory. All other dot-directories stay skipped.
+ * Hidden directories that ARE scanned — agent-config dirs that commonly host
+ * skill/knowledge bundles, plus the OKF skill's default bundle location:
+ * `.opencode` (opencode, e.g. `.opencode/skill/`), `.claude` (Claude Code,
+ * e.g. `.claude/skills/`), `.agents` (shared agent skills), and `.okf/`
+ * ("use `.okf/` at the repository root" per the OKF authoring skill). All
+ * other dot-directories stay skipped.
  */
-const HIDDEN_SCAN_ALLOW = new Set([".opencode"]);
+const HIDDEN_SCAN_ALLOW = new Set([".opencode", ".claude", ".agents", ".okf"]);
 
 /** Whether a directory (by entry name) is traversed during scanning. */
 function traversableDir(name: string): boolean {
@@ -221,13 +224,22 @@ export async function buildBundle(
     concepts.set(c.id, c);
   }
   return {
-    name: name ?? basename(root),
+    // A scanned dot-directory root (e.g. the conventional `.okf/`) should not surface as
+    // ".okf" — strip the leading dots. Configured/remote bundles keep the basename as-is
+    // (the user chose that path; behavior must not change).
+    name: name ?? (origin === "scan" ? stripLeadingDots(basename(root)) : basename(root)),
     root,
     concepts,
     indexDirs: scan.indexDirs,
     hasLog: scan.hasLog,
     origin,
   };
+}
+
+/** ".okf" → "okf"; a name that is ONLY dots stays unchanged. */
+function stripLeadingDots(name: string): string {
+  const stripped = name.replace(/^\.+/, "");
+  return stripped || name;
 }
 
 export interface DiscoverOptions {

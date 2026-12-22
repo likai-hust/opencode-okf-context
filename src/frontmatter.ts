@@ -18,7 +18,20 @@ export interface SplitDoc {
 }
 
 const DELIM = "---";
-const FRONTMATTER_RE = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---\r?\n?/;
+/**
+ * Frontmatter boundary. Tolerances beyond the strict `^---\n...\n---\n` shape (all seen in
+ * real repositories — files written on Windows or edited by tools that insert a blank
+ * first line):
+ *  - optional UTF-8 BOM before the opening delimiter;
+ *  - leading whitespace (blank first line(s), indentation) before the opening `---` —
+ *    without this, a blank first line silently voids the whole frontmatter block and a
+ *    bundle root whose only marker is `okf_version` stops being recognized at all;
+ *  - CRLF line endings anywhere (also matched before by `\r?\n`);
+ *  - trailing blanks/tabs after the closing `---`.
+ * The matched prefix (including any leading whitespace) is consumed, so the body starts
+ * right after the closing delimiter.
+ */
+const FRONTMATTER_RE = /^\uFEFF?\s*---\r?\n([\s\S]*?)\r?\n---[\t ]*\r?\n?/;
 
 /** Split raw markdown into frontmatter object and body string. */
 export function splitFrontmatter(raw: string): SplitDoc {

@@ -56,6 +56,54 @@ test("splitFrontmatter does not throw on malformed YAML and reports yamlError", 
   expect(doc.frontmatter).toEqual({});
 });
 
+// Frontmatter boundary tolerances (all seen in real repositories): CRLF line endings,
+// a blank first line before the opening `---`, BOM, indentation, trailing blanks after
+// the closing `---`. A blank first line must not void the whole block — a bundle root
+// whose only marker is `okf_version` would otherwise stop being recognized at all.
+test("splitFrontmatter tolerates CRLF, a leading blank line, BOM and trailing blanks", () => {
+  const cases: Array<[string, string]> = [
+    ["CRLF", "---\r\nokf_version: \"0.2\"\r\n---\r\n\r\n# KB\r\n"],
+    ["leading blank line", "\n---\nokf_version: \"0.2\"\n---\n\n# KB\n"],
+    ["BOM + CRLF", "\uFEFF---\r\nokf_version: \"0.2\"\r\n---\r\n\r\n# KB\r\n"],
+    ["blank + CRLF + indented", "\r\n  ---\r\nokf_version: \"0.2\"\r\n---  \r\n# KB\r\n"],
+  ];
+  for (const [label, raw] of cases) {
+    const doc = splitFrontmatter(raw);
+    expect(doc.hasFrontmatter).toBe(true);
+    expect(doc.frontmatter.okf_version).toBe("0.2");
+    expect(doc.body.trimStart().startsWith("# KB")).toBe(true);
+  }
+});
+
+test("a .okf bundle whose index.md has a CRLF + leading-blank frontmatter is discovered with all concepts", async () => {
+  // The reported production combination: hidden `.okf/` root + Windows line endings +
+  // a blank first line — previously found 0 bundles.
+  const project = join(tmpdir(), `okf-h6crlf-${Math.random().toString(36).slice(2)}`);
+  const root = join(project, ".okf");
+  await mkdir(join(root, "business"), { recursive: true });
+  await writeFile(join(root, "index.md"), "\r\n---\r\nokf_version: \"0.2\"\r\n---\r\n\r\n# KB\r\n");
+  await writeFile(join(root, "log.md"), "");
+  await writeFile(
+    join(root, "business", "doc.md"),
+    "---\r\ntype: \"Business Doc\"\r\ntitle: doc\r\ndescription: d\r\n---\r\n\r\n# doc\r\n",
+  );
+  try {
+    const bundles = await discoverBundles({
+      projectRoot: project,
+      scan: true,
+      maxDepth: 4,
+      configured: [],
+    });
+    expect(bundles.length).toBe(1);
+    expect(bundles[0]!.name).toBe("okf");
+    expect(bundles[0]!.concepts.has("business/doc")).toBe(true);
+    expect(bundles[0]!.concepts.get("business/doc")!.type).toBe("Business Doc");
+  } finally {
+    await rm(project, { recursive: true, force: true });
+    state.markStale();
+  }
+});
+
 test("parseConcept tolerates malformed YAML (no crash)", async () => {
   const { bundleRoot } = await makeBundle({
     "index.md": '---\nokf_version: "0.2"\n---\n\n# KB\n',
@@ -690,7 +738,7 @@ test("nested explicit bundle is discovered separately and excluded from the oute
 });
 
 // ---------------------------------------------------------------------
-// H5: `.opencode` IS scanned (skill bundles live there, e.g.
+// H5: hidden allowlist — `.opencode` IS scanned (skill bundles live there, e.g.
 //     `.opencode/skill/`); other hidden directories stay skipped and
 //     SKIP_DIRS still apply inside `.opencode`
 // ---------------------------------------------------------------------
@@ -737,6 +785,34 @@ test("heuristic bundle under .opencode (index + typed concept, no okf_version) i
     });
     expect(bundles.length).toBe(1);
     expect(bundles[0]!.name).toBe("skill");
+  } finally {
+    await rm(project, { recursive: true, force: true });
+    state.markStale();
+  }
+});
+
+// H6: the other allowed hidden roots — `.claude` and `.agents` (agent skill dirs, e.g.
+// `.claude/skills/`) and `.okf` (the OKF skill's default bundle location). A bundle at
+// the hidden root itself gets its default name with the leading dot stripped.
+test("bundles under .claude and .agents are auto-discovered; a .okf root is found with the dot stripped", async () => {
+  const project = join(tmpdir(), `okf-h6-${Math.random().toString(36).slice(2)}`);
+  await writeBundleShaped(join(project, ".claude", "skills", "review"));
+  await writeBundleShaped(join(project, ".agents", "skills", "writing"));
+  await writeBundleShaped(join(project, ".okf"));
+  try {
+    const bundles = await discoverBundles({
+      projectRoot: project,
+      scan: true,
+      maxDepth: 4,
+      configured: [],
+    });
+    const byName = new Map(bundles.map((b) => [b.name, b] as const));
+    expect(byName.get("review")?.concepts.has("c")).toBe(true);
+    expect(byName.get("writing")?.concepts.has("c")).toBe(true);
+    // The bundle root IS the hidden dir: the scanned default name drops the leading dot.
+    expect(byName.get("okf")?.concepts.has("c")).toBe(true);
+    expect(bundles.some((b) => b.name === ".okf")).toBe(false);
+    expect(bundles.length).toBe(3);
   } finally {
     await rm(project, { recursive: true, force: true });
     state.markStale();

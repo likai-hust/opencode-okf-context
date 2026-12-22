@@ -135,7 +135,7 @@ opencode run --standalone --print-logs --log-level info "列出我的 okf 知识
 }
 ```
 
-自动扫描会跳过构建/VCS 目录（`node_modules`、`dist`、`.git` 等）和隐藏目录——唯一例外是 **`.opencode` 会被扫描**，放在其中的 bundle（如 `.opencode/skill/`）可被自动发现。
+自动扫描会跳过构建/VCS 目录（`node_modules`、`dist`、`.git` 等）和隐藏目录——四个例外：**`.opencode`、`.claude`、`.agents`、`.okf` 会被扫描**，放在其中的 bundle（如 `.opencode/skill/`、`.claude/skills/`，或 OKF 约定的仓库根 `.okf/`）可被自动发现。以隐藏目录为根的 bundle，默认名会去掉前导点（是 `okf` 不是 `.okf`）。frontmatter 兼容 CRLF 换行和首行空行。
 
 ### 远程知识源（git）
 
@@ -161,7 +161,7 @@ opencode run --standalone --print-logs --log-level info "列出我的 okf 知识
 
 ```bash
 bun install
-bun test            # 210 个测试（含 tests/v2.test.ts：opencode 2.x 适配层；tests/dsh.test.ts：DSH 适配层）
+bun test            # 213 个测试（含 tests/v2.test.ts：opencode 2.x 适配层；tests/dsh.test.ts：DSH 适配层）
 bunx tsc --noEmit   # 类型检查
 ```
 

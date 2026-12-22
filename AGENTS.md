@@ -44,7 +44,7 @@ opencode entry and the DSH entry are thin bindings around it.
 
 ```bash
 bun install
-bun test            # 210 tests across core / messages / v2 (opencode 2.x adapter) / dsh (DSH adapter) / write / validate / search / robustness / integration / version / sync / unload-dataset / prompt-trigger / cli / defaults / reload-e2e / compaction-e2e / efficiency-e2e (opt-in)
+bun test            # 213 tests across core / messages / v2 (opencode 2.x adapter) / dsh (DSH adapter) / write / validate / search / robustness / integration / version / sync / unload-dataset / prompt-trigger / cli / defaults / reload-e2e / compaction-e2e / efficiency-e2e (opt-in)
 bunx tsc --noEmit   # type-check (must pass before any commit)
 bun run build       # tsup -> dist/index.js (single self-contained file) + tsc d.ts    (opencode)
 bun run build:dsh   # tsup -> packages/dsh-plugin-okf-context/lib/index.js                    (DSH)
@@ -272,11 +272,23 @@ subtree is EXCLUDED from the outer bundle's concepts. This keeps a real knowledg
 `doca/wiki/`) discoverable even if a project root was also detected as a bundle (e.g. via an
 AI-created root index.md). See tests/robustness.test.ts H4.
 
-**Hidden directories:** scan skips all dot-directories **except `.opencode`** — it is opencode's
-config dir but commonly hosts skill/knowledge bundles (e.g. `.opencode/skill/`), so it is traversed
-like a normal directory. `SKIP_DIRS` (`node_modules`, `.git`, `dist`, `build`, `out`, `.next`,
+**Hidden directories:** scan skips all dot-directories **except `.opencode`, `.claude`,
+`.agents`, and `.okf`** — agent-config dirs that commonly host skill/knowledge bundles
+(`.opencode/skill/`, `.claude/skills/`, `.agents/skills/`) plus the OKF skill's default
+bundle location `.okf/` ("use `.okf/` at the repository root"), so they are traversed like
+normal directories. A scanned bundle whose ROOT is the hidden dir itself gets its default
+name with the leading dot stripped (`.okf` → `okf`); configured/remote bundles keep the
+basename as-is. `SKIP_DIRS` (`node_modules`, `.git`, `dist`, `build`, `out`, `.next`,
 `.turbo`, `.cache`, `coverage`, `.hg`, `.svn`) still apply at any depth — including inside
-`.opencode`. Dot-files are always skipped. See tests/robustness.test.ts H5.
+the allowed hidden dirs. Dot-files are always skipped. See tests/robustness.test.ts H5/H6.
+
+**Frontmatter boundary tolerances** (`frontmatter.ts`): the opening `---` may be preceded
+by a UTF-8 BOM and/or leading whitespace (blank first line(s), indentation), CRLF line
+endings are fine everywhere, and blanks/tabs may trail the closing `---`. Without the
+leading-whitespace tolerance, a blank first line silently voids the whole frontmatter
+block and a bundle root whose only marker is `okf_version` stops being recognized — that
+was a reported production failure (`.okf/index.md` with CRLF + blank first line → 0
+bundles). Pinned in tests/robustness.test.ts H6.
 
 **Version self-report:** `version.ts` PLUGIN_VERSION is stamped into the L0 manifest, the
 `okf_list` bundle overview, and the `okf_validate` report header — so users can verify which
@@ -381,7 +393,7 @@ plugin's core promise, don't ship a regression:
    guard over a `file://` git remote (isolated `OKF_REMOTE_CACHE`). Required after any change to
    `src/dsh/*`, `src/runtime.ts`, `src/tools.ts`, `src/registry.ts` (placeholders), or
    `src/messages.ts`. It does NOT catch plain-Node import failures — see the live DSH E2E below.
-7. **Full suite + typecheck**: `bun test` + `bunx tsc --noEmit` (currently 210 tests).
+7. **Full suite + typecheck**: `bun test` + `bunx tsc --noEmit` (currently 213 tests).
 
 Prompt wording is a *contract*: `tests/prompt-trigger.test.ts` static guards pin the exact
 wording (reactive/proactive triggers, bilingual phrases, decision guide, `okf_search`

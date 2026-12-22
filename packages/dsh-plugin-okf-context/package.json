@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-okf-context",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "DSH (DeepSeek Harness) plugin: progressive disclosure + use-and-unload for OKF (Open Knowledge Format) knowledge bundles — the dsh counterpart of opencode-okf-context.",
   "type": "module",
   "license": "MIT",
