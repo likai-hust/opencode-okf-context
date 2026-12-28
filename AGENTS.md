@@ -5,7 +5,7 @@ Read this before making changes.
 
 ## What this project is
 
-`opencode-okf-context` is an [OpenCode](https://opencode.ai) plugin (v0.3.1, MIT) that brings
+`opencode-okf-context` is an [OpenCode](https://opencode.ai) plugin (v0.3.3, MIT) that brings
 **progressive disclosure** and **use-and-unload** semantics to [OKF (Open Knowledge Format)](https://github.com/GoogleCloudPlatform/knowledge-catalog)
 knowledge bundles. It lets an agent read a whole knowledge base without permanently bloating its
 context window. Knowledge bases can live in the project, be declared via `bundles`, or be
@@ -22,7 +22,7 @@ calls `server(input, options)` and receives a `Hooks` object. 2.x rejects the 1.
 default export (`Expected object at ["default"]`), which is why ≤ 0.3.0 do not load there.
 
 **One core, two hosts:** the same discovery/tools/unload core also ships as a **DSH (DeepSeek
-Harness) plugin** — `packages/dsh-plugin-okf-context` (v0.1.0, adapter source in `src/dsh/`), see "The DSH
+Harness) plugin** — `packages/dsh-plugin-okf-context` (v0.1.3, adapter source in `src/dsh/`), see "The DSH
 edition" below. The host-agnostic runtime lives in `src/runtime.ts` (`createOkfRuntime`); the
 opencode entry and the DSH entry are thin bindings around it.
 
@@ -39,7 +39,7 @@ opencode entry and the DSH entry are thin bindings around it.
 - **opencode 2.x SDK:** `@opencode/plugin` — a devDependency used for *types only* (`v2.ts`,
   `tools.ts`); the imports are erased at build, so nothing extra is bundled.
 - **DSH SDK:** `@deepseek-ai/{cordis,schemastery,dsh-agent,dsh-llm,dsh-session,dsh-session-store,
-  dsh-system-prompt,dsh-tools}` (`0.3.0-rc.4` / `~4.2.1` / `~3.20.1`) — root devDependencies used for
+  dsh-system-prompt,dsh-tools}` (`0.4.0-rc.1` / `~4.3.0` / `~3.21.0`) — root devDependencies used for
   types and tests; the DSH bundle keeps them **external** (peerDependencies provided by the harness).
 
 ```bash
@@ -49,7 +49,7 @@ bunx tsc --noEmit   # type-check (must pass before any commit)
 bun run build       # tsup -> dist/index.js (single self-contained file) + tsc d.ts    (opencode)
 bun run build:dsh   # tsup -> packages/dsh-plugin-okf-context/lib/index.js                    (DSH)
 bun run build:all   # both
-npm pack            # produces opencode-okf-context-0.3.1.tgz (run inside packages/dsh-plugin-okf-context for the DSH package)
+npm pack            # produces opencode-okf-context-0.3.3.tgz (run inside packages/dsh-plugin-okf-context for the DSH package)
 ```
 
 **Always run `bun test` + `bunx tsc --noEmit` before committing.** Do not commit if either fails.
@@ -121,7 +121,7 @@ tests/            core, messages (unload/dedup/nudge), v2 (opencode 2.x adapter:
 packages/dsh-plugin-okf-context/   the DSH edition as its own npm package (v0.1.0, name follows the
                   community `dsh-plugin-<name>` convention — the plugin-market docs' example and the
                   user's own dsh-plugin-git-ai; the Cordis `name` export / row id stays okf-context):
-                  package.json (dsh.bundle.patch, engines.dsh `>=0.3.0-rc.4 <0.4.0` — DSH checks it
+                  package.json (dsh.bundle.patch, engines.dsh `>=0.3.0-rc.4 <0.5.0` — DSH checks it
                   before downloading, else the @deepseek-ai/dsh* peer ranges —, @deepseek-ai/*
                   peerDependencies), cordis.patch.yml (one insert row, id okf-context), tsup.config.ts
                   (entry src/dsh/index.ts → lib/index.js, @deepseek-ai/* external, yaml + shared core
@@ -186,7 +186,7 @@ errors). Contracts that differ from the plugin, by design:
 
 ### The DSH edition (`packages/dsh-plugin-okf-context`)
 
-The same core as a **DSH (DeepSeek Harness) 0.3.0-rc.4** plugin — a Cordis plugin module
+The same core as a **DSH (DeepSeek Harness)** plugin (built against 0.3.0-rc.4, verified live on 0.4.0-rc.1 — the only 0.4.0 breaking change we care about, the `MessageSourceMap` declaration move to `@deepseek-ai/dsh-llm/types`, is types-only) — a Cordis plugin module
 (`src/dsh/index.ts`: named exports `name`, `inject`, `Config`, `apply(ctx, config)`) loaded through
 the package's `dsh.bundle.patch` (`cordis.patch.yml`, one row `{ id: okf-context, name:
 dsh-plugin-okf-context }`). Same 7 tools (identical names/descriptions/args/execution — pinned against
@@ -212,7 +212,8 @@ sync + read-only guard. What is host-specific:
   `--session-id` resume (append-only history). A failing append never fails the step — it logs
   `[dsh-plugin-okf-context] release pass failed: …` and returns the decision untouched.
 - **Nudge** enters the step as a plugin-sourced, frozen user message (`source.kind: "okf-context"`,
-  declared via `declare module "@deepseek-ai/dsh-llm"` `MessageSourceMap`) appended to the admitted
+  declared via `declare module "@deepseek-ai/dsh-llm/types"` `MessageSourceMap` — the
+  package-root augmentation used before 0.1.3 silently drops entries on DSH 0.4.0+) appended to the admitted
   batch — DSH requires model-visible content to be logged. Only human prompts (`source.kind`
   undefined or `"user"`) count as user turns.
 - **Tools dispatch on the calling agent's cwd** (`exec.agent.session.header.cwd`): registered once

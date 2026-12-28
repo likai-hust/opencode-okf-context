@@ -65,7 +65,12 @@ import {
   type SurfaceEventLike,
 } from "./surface.js";
 
-declare module "@deepseek-ai/dsh-llm" {
+// Since DSH 0.4.0 (v0.4.0-alpha.3), LLM map entries are declared on the /types entry
+// point instead of the package root — merging against the root still type-checks but can
+// silently drop entries depending on file load order.
+import type {} from "@deepseek-ai/dsh-llm/types";
+
+declare module "@deepseek-ai/dsh-llm/types" {
   interface MessageSourceMap {
     /** Soft nudge injected by dsh-plugin-okf-context (a logged, plugin-sourced context message). */
     "okf-context": {

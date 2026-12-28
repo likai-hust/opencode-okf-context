@@ -82,11 +82,11 @@ dsh --profile <name> --json "okf_list the bundles" 2>&1 | grep dsh-plugin-okf-co
 # [dsh-plugin-okf-context] okf_list -> 812 chars
 ```
 
-> **Compatibility:** `engines.dsh` is `>=0.3.0-rc.4 <0.4.0` (built and verified against DSH `0.3.0-rc.4`; the `@deepseek-ai/*` packages are peerDependencies provided by the harness; Node ≥ 24.22.3) — DSH checks the range before downloading. The plugin loads through the bundle's `cordis.patch.yml` (one row, id `okf-context`); rows you add to a profile's own patch file can target that id to override its config. The package name follows the community `dsh-plugin-<name>` convention.
+> **Compatibility:** `engines.dsh` is `>=0.3.0-rc.4 <0.5.0` — built against DSH `0.3.0-rc.4` and verified live on `0.4.0-rc.1` (the 0.4.0 type-map move is types-only; compiled plugins keep running). The `@deepseek-ai/*` packages are peerDependencies provided by the harness; Node ≥ 24.22.3. DSH checks the range before downloading. The plugin loads through the bundle's `cordis.patch.yml` (one row, id `okf-context`); rows you add to a profile's own patch file can target that id to override its config. The package name follows the community `dsh-plugin-<name>` convention.
 
 ## Configuration
 
-Layered (deep-merged; later layers override earlier): `$DSH_HOME/okf.jsonc` (default `~/.dsh/okf.jsonc`) → `<project>/.dsh/okf.jsonc` → the plugin row's `config`. Same schema as the opencode edition ([`okf.schema.json`](../../okf.schema.json)).
+Layered (deep-merged; later layers override earlier): `~/.agents/okf.jsonc` (shared cross-agent layer — one file configures opencode, DSH, the CLI) → `$DSH_HOME/okf.jsonc` (default `~/.dsh/okf.jsonc`) → `<project>/.agents/okf.jsonc` → `<project>/.dsh/okf.jsonc` → the plugin row's `config`. Same schema as the opencode edition ([`okf.schema.json`](../../okf.schema.json)).
 
 ```jsonc
 // .dsh/okf.jsonc

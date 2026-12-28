@@ -82,11 +82,11 @@ dsh --profile <name> --json "okf_list the bundles" 2>&1 | grep dsh-plugin-okf-co
 # [dsh-plugin-okf-context] okf_list -> 812 chars
 ```
 
-> **兼容性：** `engines.dsh` 为 `>=0.3.0-rc.4 <0.4.0`（基于 DSH `0.3.0-rc.4` 构建并验证；`@deepseek-ai/*` 包是由 harness 提供的 peerDependency；Node ≥ 24.22.3）——DSH 会在下载前检查该范围。插件通过 bundle 的 `cordis.patch.yml` 加载（仅一行，id 为 `okf-context`）；你加到 profile 自己 patch 文件里的行可以按这个 id 覆盖其配置。包名遵循社区的 `dsh-plugin-<名字>` 约定。
+> **兼容性：** `engines.dsh` 为 `>=0.3.0-rc.4 <0.5.0`——基于 DSH `0.3.0-rc.4` 构建，并在 `0.4.0-rc.1` 上实机验证（0.4.0 的类型映射迁移只影响类型，已编译插件继续可用）。`@deepseek-ai/*` 包是由 harness 提供的 peerDependency；Node ≥ 24.22.3。DSH 会在下载前检查该范围。插件通过 bundle 的 `cordis.patch.yml` 加载（仅一行，id 为 `okf-context`）；你加到 profile 自己 patch 文件里的行可以按这个 id 覆盖其配置。包名遵循社区的 `dsh-plugin-<名字>` 约定。
 
 ## 配置
 
-分层（深度合并；后层覆盖前层）：`$DSH_HOME/okf.jsonc`（默认 `~/.dsh/okf.jsonc`）→ `<项目>/.dsh/okf.jsonc` → 插件行的 `config`。schema 与 opencode 版相同（[`okf.schema.json`](../../okf.schema.json)）。
+分层（深度合并；后层覆盖前层）：`~/.agents/okf.jsonc`（跨 agent 共享层——一份文件同时配置 opencode、DSH、CLI）→ `$DSH_HOME/okf.jsonc`（默认 `~/.dsh/okf.jsonc`）→ `<项目>/.agents/okf.jsonc` → `<项目>/.dsh/okf.jsonc` → 插件行的 `config`。schema 与 opencode 版相同（[`okf.schema.json`](../../okf.schema.json)）。
 
 ```jsonc
 // .dsh/okf.jsonc
