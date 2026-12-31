@@ -73,7 +73,16 @@ export interface RemoteSource {
 
 export interface DisclosureConfig {
   injectManifest: boolean;
+  /** Hard cap on the manifest length (chars). Degradation is by whole lines, never a mid-line slice. */
   maxManifestChars: number;
+  /**
+   * Inline each bundle's index (title — description per concept) into the L0 manifest.
+   * The model can then match the domain nouns of a task against actual content on turn 1,
+   * without an okf_list round-trip — a bare concept count gives it nothing to match on.
+   */
+  inlineIndex: boolean;
+  /** Max concepts inlined per bundle; the rest are summarized as a "+N more" pointer. */
+  maxIndexConcepts: number;
 }
 
 export interface OkfConfig {
@@ -95,7 +104,10 @@ export const DEFAULT_CONFIG: OkfConfig = {
   scan: { enabled: true, maxDepth: 4 },
   bundles: [],
   remotes: [],
-  disclosure: { injectManifest: true, maxManifestChars: 2000 },
+  // ~1000 tokens at the 4000-char cap — negligible on the 256K windows the unload tuning
+  // below targets. Inlining the index is what makes proactive okf_* use possible: the
+  // instructions alone (counts-only manifest) did not move models to consult the bundles.
+  disclosure: { injectManifest: true, maxManifestChars: 4000, inlineIndex: true, maxIndexConcepts: 30 },
   // Tuned for large (256K-token) context windows: hold concepts a little longer before
   // unloading (reloading costs a full re-read + a tool round-trip), and only nudge when
   // retained knowledge is genuinely large. Tests pin these values (tests/defaults.test.ts).

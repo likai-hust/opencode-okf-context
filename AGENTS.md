@@ -22,7 +22,7 @@ calls `server(input, options)` and receives a `Hooks` object. 2.x rejects the 1.
 default export (`Expected object at ["default"]`), which is why ≤ 0.3.0 do not load there.
 
 **One core, two hosts:** the same discovery/tools/unload core also ships as a **DSH (DeepSeek
-Harness) plugin** — `packages/dsh-plugin-okf-context` (v0.1.3, adapter source in `src/dsh/`), see "The DSH
+Harness) plugin** — `packages/dsh-plugin-okf-context` (v0.1.4, adapter source in `src/dsh/`), see "The DSH
 edition" below. The host-agnostic runtime lives in `src/runtime.ts` (`createOkfRuntime`); the
 opencode entry and the DSH entry are thin bindings around it.
 
@@ -44,7 +44,7 @@ opencode entry and the DSH entry are thin bindings around it.
 
 ```bash
 bun install
-bun test            # 216 tests across core / messages / v2 (opencode 2.x adapter) / dsh (DSH adapter) / write / validate / search / robustness / integration / version / sync / unload-dataset / prompt-trigger / cli / defaults / reload-e2e / compaction-e2e / efficiency-e2e (opt-in)
+bun test            # 244 tests across core / messages / v2 (opencode 2.x adapter) / dsh (DSH adapter) / write / validate / search / robustness / integration / version / sync / unload-dataset / prompt-trigger / cli / defaults / reload-e2e / compaction-e2e / efficiency-e2e (opt-in)
 bunx tsc --noEmit   # type-check (must pass before any commit)
 bun run build       # tsup -> dist/index.js (single self-contained file) + tsc d.ts    (opencode)
 bun run build:dsh   # tsup -> packages/dsh-plugin-okf-context/lib/index.js                    (DSH)
@@ -95,7 +95,9 @@ src/
   state.ts        in-memory bundle cache + per-session unload/nudge state (PluginState class;
                   module singleton `state` for 1.x + tests, one instance per project dir under 2.x)
   registry.ts     bundle/concept resolution, placeholders, glob matching (pure, dependency-free)
-  indexing.ts     L0 manifest + L1 index rendering (auto-synthesizes missing index.md)
+  indexing.ts     L0 manifest + L1 index rendering (auto-synthesizes missing index.md);
+                  layoutManifest = the budgeted two-pass layout shared by the plugin's
+                  renderManifest and the CLI's `okf manifest` (whole-line degradation)
   tools.ts        tool specs (descriptions + arg specs — the wording contract) over operations.ts,
                   rendered two ways: 1.x tool() records (zod) and 2.x tool values
                   ({ name, description, input: JSON Schema, options: { codemode: false } })
@@ -118,7 +120,7 @@ tests/            core, messages (unload/dedup/nudge), v2 (opencode 2.x adapter:
                   robustness, integration, version, sync (real local git repos via file:// URLs),
                   unload-dataset, prompt-trigger, cli, defaults, reload-e2e, compaction-e2e,
                   efficiency-e2e (opt-in)
-packages/dsh-plugin-okf-context/   the DSH edition as its own npm package (v0.1.0, name follows the
+packages/dsh-plugin-okf-context/   the DSH edition as its own npm package (v0.1.4, name follows the
                   community `dsh-plugin-<name>` convention — the plugin-market docs' example and the
                   user's own dsh-plugin-git-ai; the Cordis `name` export / row id stays okf-context):
                   package.json (dsh.bundle.patch, engines.dsh `>=0.3.0-rc.4 <0.5.0` — DSH checks it
@@ -141,7 +143,16 @@ fixtures/sample-bundle/   a 3-concept OKF bundle for dogfooding & tests
 ### The three disclosure layers (how context is managed)
 
 - **L0 manifest** — always in the system prompt (`index.ts` system.transform; 2.x: `system` inside
-  the `session.context` hook — `v2.ts`). Bundle list + counts.
+  the `session.context` hook — `v2.ts`; DSH: the `okf-context/manifest` systemPrompt.section).
+  **Bundle list + each bundle's INLINED index** (one `title — description` line per typed
+  concept, alphabetically by displayed name, id added when the title hides it) + usage
+  instructions. The index is the content signal that lets the model match a task's domain
+  nouns on turn 1 — a counts-only manifest (`disclosure.inlineIndex: false`) never moved
+  models to consult the bundles unless told to. `layoutManifest` owns the budget
+  (`disclosure.maxManifestChars`, default 4000 ≈ 1000 tokens; `maxIndexConcepts` 30/bundle):
+  degrades by whole lines, every bundle header is budgeted before any index line (a large
+  first bundle can't hide the others), a cut index ends with `+N more → okf_list(...)`.
+  The same layout backs the CLI's `okf manifest` (rule-file snippet for other agents).
 - **L1 index** — on demand via `okf_list`. Titles + descriptions only (no full bodies).
 - **L2 full text** — on demand via `okf_read`. Full concept enters context; has a lifetime.
 
@@ -371,7 +382,8 @@ plugin's core promise, don't ship a regression:
    `src/messages.ts` (transform logic), `src/registry.ts` (placeholders), or
    `src/config.ts` (unload/nudge defaults) requires this file green.
 2. **`tests/prompt-trigger.test.ts`** — prompt wording guards (always run, zero cost)
-   + **opt-in E2E hit-rate suite**: run `OKF_TRIGGER_E2E=1 bun test tests/prompt-trigger.test.ts`
+   + the inlined-index guards (budget degradation, per-bundle cap, alphabetical order,
+   counts mode) + **opt-in E2E hit-rate suite**: run `OKF_TRIGGER_E2E=1 bun test tests/prompt-trigger.test.ts`
    after any change to `src/indexing.ts` (L0 manifest), `src/tools.ts` (tool descriptions),
    or `src/messages.ts` (nudge text). It fires real natural-language queries at a live
    `opencode run` in this repo and measures okf_* trigger rate (costs real LLM API; ~3 min).
@@ -399,7 +411,22 @@ plugin's core promise, don't ship a regression:
    guard over a `file://` git remote (isolated `OKF_REMOTE_CACHE`). Required after any change to
    `src/dsh/*`, `src/runtime.ts`, `src/tools.ts`, `src/registry.ts` (placeholders), or
    `src/messages.ts`. It does NOT catch plain-Node import failures — see the live DSH E2E below.
-7. **Full suite + typecheck**: `bun test` + `bunx tsc --noEmit` (currently 216 tests).
+7. **`tests/defaults.test.ts`** — **drift gates**, run after touching any default: every key in
+   `DEFAULT_CONFIG` must exist in `okf.schema.json` with the same `default` (and vice versa —
+   no stale schema keys), and the ```jsonc config sample in all four READMEs (root + DSH
+   package, en + zh) must document the real defaults. Adding/changing a config key means
+   `DEFAULT_CONFIG` + schema + 4 README samples; this file is what makes a forgotten one red.
+8. **Full suite + typecheck**: `bun test` + `bunx tsc --noEmit` (currently 244 tests).
+
+Every host entry is pinned to deliver the **inlined index**, not just the bundle header — the
+1.x hook (`tests/integration.test.ts`), the 2.x `session.context` system part
+(`tests/v2.test.ts`), the DSH systemPrompt.section (`tests/dsh.test.ts`, also config-driven via
+`.dsh/okf.jsonc`) and the CLI's `okf manifest` (`tests/cli.test.ts`), each with an
+`inlineIndex: false` arm. `tests/core.test.ts` proves the keys survive the real path
+(`okf.jsonc` → `mergeConfig` → `renderManifest`). These guards were validated by mutation:
+injecting each defect (broken head splice, missing `Start:`, unbounded budget, case-sensitive
+sort, cap removed, stale schema/README/DEFAULT_CONFIG, an adapter forcing counts-only) turns
+the corresponding file red.
 
 Prompt wording is a *contract*: `tests/prompt-trigger.test.ts` static guards pin the exact
 wording (reactive/proactive triggers, bilingual phrases, decision guide, `okf_search`
@@ -441,6 +468,8 @@ the test-time nudge threshold.
 `okf.schema.json` (root) is a JSON Schema (draft-07) for the **plugin config file** `okf.jsonc` — it
 validates config keys (`enabled`, `scan`, `bundles`, `remotes`, `disclosure`, `unload`, `nudge`,
 `write`, `protectedConcepts`, `debug`). It is **NOT** a schema for OKF concept documents.
+Its declared defaults are kept equal to `DEFAULT_CONFIG` (and to the README samples) by the
+drift gates in `tests/defaults.test.ts`.
 
 ## Build artifacts (gitignored — never commit)
 

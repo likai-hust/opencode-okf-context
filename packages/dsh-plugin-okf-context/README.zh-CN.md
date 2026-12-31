@@ -13,11 +13,11 @@
 ## 它如何工作
 
 ```
-L0 清单（始终在系统提示里，约几百字符）
-   bundle 列表 + 根索引（标题 + 描述）+ 使用说明
+L0 清单（始终在系统提示里，上限 maxManifestChars — 约 1000 token）
+   bundle 列表 + 每个 bundle 的索引（标题 + 描述，最多 maxIndexConcepts 条）+ 使用说明
         │ okf_list 下钻
 L1 索引（按需，体积小）
-   某个 bundle 或子目录的索引（标题 + 描述，无全文）
+   子目录索引，或超出清单上限的概念（"+N more"）
         │ okf_read 加载  /  okf_search 定位
 L2 全文（按需，体积大，有生命周期）
    concept 的完整 markdown 进入上下文
@@ -95,7 +95,9 @@ dsh --profile <name> --json "okf_list the bundles" 2>&1 | grep dsh-plugin-okf-co
   "scan":   { "enabled": true, "maxDepth": 4 },
   "bundles": [{ "path": "docs/knowledge", "name": "project-kb" }],
   "remotes": [{ "url": "https://git.example.com/team/wiki-kb.git", "name": "team-wiki" }],
-  "disclosure": { "injectManifest": true, "maxManifestChars": 2000 },
+  // L0：内联索引，让模型第一轮就能拿任务里的领域名词匹配知识库——只有计数的清单
+  // （inlineIndex: false）从来带不动模型去查库。按整行降级；所有 bundle 头先于任何索引行保留。
+  "disclosure": { "injectManifest": true, "maxManifestChars": 4000, "inlineIndex": true, "maxIndexConcepts": 30 },
   "unload": {
     "afterTurns": 4,          // 经过 4 轮用户消息后卸载（为大上下文窗口调校）
     "keepRecent": 2,          // 最近 2 次读取永不自动卸载

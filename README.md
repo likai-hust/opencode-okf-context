@@ -13,11 +13,12 @@ Inspired by [DCP](https://github.com/Opencode-DCP/opencode-dynamic-context-pruni
 ## How it works
 
 ```
-L0 manifest (always in system prompt, ~hundreds of chars)
-   bundle list + root index (titles + descriptions) + usage instructions
+L0 manifest (always in system prompt, capped at maxManifestChars — ~1000 tokens)
+   bundle list + each bundle's index (titles + descriptions, up to maxIndexConcepts)
+   + usage instructions
         │ okf_list
 L1 index (on demand, small) ─────────────────────────────┐
-   a bundle / sub-directory index (titles + descriptions, no full bodies)
+   sub-directory index, or the concepts beyond the manifest cap ("+N more")
         │ okf_read  /  okf_search
 L2 full text (on demand, large, has a lifetime)
    the concept's full markdown enters context
@@ -122,7 +123,10 @@ Layered (deep-merged; later layers override earlier): `~/.agents/okf.jsonc` (sha
   "scan":   { "enabled": true, "maxDepth": 4 },
   "bundles": [{ "path": "docs/knowledge", "name": "project-kb" }],
   "remotes": [{ "url": "https://git.example.com/team/wiki-kb.git", "name": "team-wiki" }],
-  "disclosure": { "injectManifest": true, "maxManifestChars": 2000 },
+  // L0: the index is inlined so the model can match a task's domain nouns on turn 1 —
+  // a counts-only manifest (inlineIndex: false) never moved models to consult the bundles.
+  // Degrades by whole lines; every bundle header is kept before any index line.
+  "disclosure": { "injectManifest": true, "maxManifestChars": 4000, "inlineIndex": true, "maxIndexConcepts": 30 },
   "unload": {
     "afterTurns": 4,          // unload after 4 user turns (tuned for large context windows)
     "keepRecent": 2,          // never auto-unload the 2 most recent reads

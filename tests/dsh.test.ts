@@ -295,7 +295,27 @@ describe("tools: same wording, DSH parameter DSL", () => {
     expect(text).toContain("kb");
     expect(text).toContain("okf_read");
     expect(text.length).toBeGreaterThan(50);
-    expect(text.length).toBeLessThanOrEqual(2000);
+    expect(text.length).toBeLessThanOrEqual(DEFAULT_CONFIG.disclosure.maxManifestChars);
+    // The inlined index is part of the L0 section, not only the instruction block.
+    expect(text).toContain("- active_customers [Metric] — Count of distinct customers");
+    expect(text).toContain("(id: metrics/active_customers)");
+    expect(text).not.toContain("Start: okf_list");
+  });
+
+  test("system prompt honors disclosure.inlineIndex:false from the project's .dsh/okf.jsonc", async () => {
+    // Same adapter, config-driven: the DSH config layer must reach renderManifest, not
+    // just the defaults baked into the test above.
+    const { mkdir, cp, writeFile } = await import("node:fs/promises");
+    const counts = join(tmp, "counts-mode");
+    await mkdir(join(counts, ".dsh"), { recursive: true });
+    await cp(join(root, "fixtures", "sample-bundle"), join(counts, "kb"), { recursive: true });
+    await writeFile(join(counts, ".dsh", "okf.jsonc"), '{ "disclosure": { "inlineIndex": false } }');
+    const agent = { id: "session-counts", session: { header: { cwd: counts } } };
+    await fireCreated(mocked.listeners, agent);
+    const text: string = mocked.sections[0]!.text({ session: agent.session });
+    expect(text).toContain('Start: okf_list(bundle: "kb")');
+    expect(text).not.toContain("- active_customers [Metric]");
+    expect(text).toContain("Knowledge loads progressively");
   });
 });
 

@@ -90,7 +90,7 @@ export function transformV2Context<T extends V2Message>(
   if (bundles.length === 0) return { deduped: 0, unloaded: 0, nudged: false };
   // L0 manifest (1.x: experimental.chat.system.transform).
   if (cfg.disclosure.injectManifest) {
-    event.system.push({ type: "text", text: renderManifest(bundles, cfg.disclosure.maxManifestChars) });
+    event.system.push({ type: "text", text: renderManifest(bundles, cfg.disclosure) });
   }
   // L2 unload / dedup / nudge (1.x: experimental.chat.messages.transform).
   const { messages, counts } = rewriteV2Messages(event.messages, cfg, bundles, event.sessionID, st);

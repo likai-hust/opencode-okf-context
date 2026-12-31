@@ -20,9 +20,10 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { discoverBundles } from "./discovery.js";
-import { loadCliConfig, type OkfConfig } from "./config.js";
+import { loadCliConfig, type DisclosureConfig, type OkfConfig } from "./config.js";
 import { listOp, readOp, searchOp, writeOp, validateOp, refsOp, type OpCtx } from "./operations.js";
 import { remoteBundleEntries, setSyncDebug, syncRemotes, type SyncMode, type SyncResult } from "./sync.js";
+import { layoutManifest } from "./indexing.js";
 import { PLUGIN_VERSION } from "./version.js";
 import type { Bundle } from "./types.js";
 
@@ -186,13 +187,13 @@ async function cmdWrite(
 }
 
 /**
- * The L0 manifest in CLI flavor: same structure as the plugin's renderManifest but with
- * shell-command hints and no okf_unload mentions — meant to be pasted into the rule file
- * (AGENTS.md / CLAUDE.md / system prompt) of a non-opencode agent.
+ * The L0 manifest in CLI flavor: same layout as the plugin's renderManifest (inlined
+ * index included) but with shell-command hints and no okf_unload mentions — meant to be
+ * pasted into the rule file (AGENTS.md / CLAUDE.md / system prompt) of a non-opencode agent.
  */
-function renderCliManifest(bundles: Bundle[], maxChars: number): string {
-  const lines: string[] = [
-    "# OKF knowledge base — access via the `okf` CLI",
+function renderCliManifest(bundles: Bundle[], d: DisclosureConfig): string {
+  const head = [
+    `# OKF knowledge base — access via the \`okf\` CLI (opencode-okf-context v${PLUGIN_VERSION})`,
     "",
     "Whenever you need domain knowledge (a metric, table, term, or runbook), query the",
     "knowledge base with `okf` shell commands instead of guessing or grepping files:",
@@ -207,19 +208,8 @@ function renderCliManifest(bundles: Bundle[], maxChars: number): string {
     "",
     "A loaded concept stays in your context — do not re-read it in later turns.",
     "",
-    `Bundle access via opencode-okf-context v${PLUGIN_VERSION}`,
-    "",
   ];
-  let budget = maxChars - lines.join("\n").length;
-  for (const b of bundles) {
-    const header = `## ${b.name} (${b.concepts.size} concepts${b.hasLog ? ", has log" : ""})`;
-    const hint = `Start: okf list --bundle ${b.name}`;
-    const entry = `${header}\n${hint}`;
-    if (budget < entry.length + 2) break;
-    lines.push(entry, "");
-    budget -= entry.length + 2;
-  }
-  return lines.join("\n").slice(0, maxChars) + "\n";
+  return layoutManifest(bundles, d, head, (b) => `okf list --bundle ${b.name}`);
 }
 
 const USAGE = `okf — access OKF knowledge bundles from the command line
@@ -286,7 +276,7 @@ async function dispatch(args: Args, io: CliIO, cwd: string): Promise<number> {
 
     case "manifest": {
       const ctx = await loadOpCtx(cwd, flags);
-      io.write(renderCliManifest(ctx.bundles, ctx.cfg.disclosure.maxManifestChars));
+      io.write(renderCliManifest(ctx.bundles, ctx.cfg.disclosure));
       return 0;
     }
 

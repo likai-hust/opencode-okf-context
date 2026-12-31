@@ -41,7 +41,7 @@ function createRuntime(directory: string, cfg: OkfConfig, st: PluginState) {
   async function onSystemTransform(_input: unknown, output: { system: string[] }): Promise<void> {
     const bundles = await loadBundles();
     if (bundles.length === 0) return;
-    output.system.push(renderManifest(bundles, cfg.disclosure.maxManifestChars));
+    output.system.push(renderManifest(bundles, cfg.disclosure));
   }
 
   /** Outbound unload/dedup/nudge on the 1.x message array, in place. */

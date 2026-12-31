@@ -51,6 +51,36 @@ test("system.transform injects a manifest mentioning the bundle", async () => {
   expect(out.system[0]!).toContain("okf_list");
 });
 
+// The 1.x entry must deliver the INLINED INDEX, not just the bundle header: the index is
+// the content signal for proactive okf_* use, and only a live run caught that the header
+// alone was all the model ever got.
+test("system.transform (1.x entry) inlines the index; plugin options switch it off", async () => {
+  const run = async (opts: Record<string, unknown>) => {
+    state.markStale();
+    const hooks = await OkfPlugin(makeInput(), opts);
+    const out = { system: [] as string[] };
+    // @ts-ignore - input shape is partial for the test
+    await hooks["experimental.chat.system.transform"]!({ model: {} }, out);
+    return out.system.join("\n");
+  };
+  const indexLine = "- active_customers [Metric] — Count of distinct customers who placed at least one order in the trailing 30-day window.  (id: metrics/active_customers)";
+  const inline = await run(OPTS);
+  expect(inline).toContain("## sample-bundle (3 concepts, has log)");
+  expect(inline).toContain(indexLine);
+  expect(inline).toContain("(id: tables/customers)");
+  expect(inline).not.toContain("Start: okf_list");
+
+  const counts = await run({ ...OPTS, disclosure: { inlineIndex: false } });
+  expect(counts).not.toContain(indexLine);
+  expect(counts).toContain('Start: okf_list(bundle: "sample-bundle")');
+
+  // The options layer deep-merges: turning the index off leaves the other keys intact.
+  const capped = await run({ ...OPTS, disclosure: { maxIndexConcepts: 1 } });
+  expect(capped).toContain(indexLine);
+  expect(capped).toContain('+2 more concepts → okf_list(bundle: "sample-bundle")');
+  expect(capped).not.toContain("(id: tables/customers)");
+});
+
 test("okf_list returns the root index with concept entries", async () => {
   state.markStale();
   const hooks = await OkfPlugin(makeInput(), OPTS);

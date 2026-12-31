@@ -54,8 +54,10 @@
       "type": "object",
       "default": {},
       "properties": {
-        "injectManifest": { "type": "boolean", "default": true, "description": "Inject a compact bundle manifest (L0) into the system prompt." },
-        "maxManifestChars": { "type": "integer", "default": 2000, "minimum": 100, "description": "Hard cap on the manifest length injected into the system prompt." }
+        "injectManifest": { "type": "boolean", "default": true, "description": "Inject the bundle manifest (L0) into the system prompt." },
+        "maxManifestChars": { "type": "integer", "default": 4000, "minimum": 100, "description": "Hard cap on the manifest length injected into the system prompt. Degrades by whole lines: every bundle header is kept before any index line." },
+        "inlineIndex": { "type": "boolean", "default": true, "description": "Inline each bundle's index (title — description per concept) into the manifest so the model can match a task's domain nouns on turn 1, without an okf_list round-trip. false = counts only." },
+        "maxIndexConcepts": { "type": "integer", "default": 30, "minimum": 0, "description": "Max concepts inlined per bundle; the rest are summarized as a '+N more' pointer to okf_list." }
       }
     },
     "unload": {

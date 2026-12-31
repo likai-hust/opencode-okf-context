@@ -193,7 +193,7 @@ function nudgeMessage(text: string): UserMessage {
 
 function manifestText(cfg: OkfConfig, bundles: Bundle[]): string {
   if (!cfg.enabled || !cfg.disclosure.injectManifest || bundles.length === 0) return "";
-  return renderManifest(bundles, cfg.disclosure.maxManifestChars);
+  return renderManifest(bundles, cfg.disclosure);
 }
 
 /**

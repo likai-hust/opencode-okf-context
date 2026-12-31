@@ -56,7 +56,7 @@ const bundles = await discoverBundles({
   configured: [{ path: FIXTURE, name: "unload-bundle" }],
 });
 const bundle: Bundle = bundles[0]!;
-const manifest = renderManifest(bundles, DEFAULT_CONFIG.disclosure.maxManifestChars);
+const manifest = renderManifest(bundles, DEFAULT_CONFIG.disclosure);
 const someConcept = [...bundle.concepts.values()][0]!;
 const loadedFull = renderConceptFull(someConcept);
 

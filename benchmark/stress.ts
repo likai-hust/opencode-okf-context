@@ -306,7 +306,7 @@ try {
   if (targets.length === 0) throw new Error("no question targets found");
 
   const opCtx: OpCtx = { cfg: DEFAULT_CONFIG, bundles, projectDir: TMP, syntax: "tool" };
-  const manifest = renderManifest(bundles, DEFAULT_CONFIG.disclosure.maxManifestChars);
+  const manifest = renderManifest(bundles, DEFAULT_CONFIG.disclosure);
 
   // Realistic skill doc that the baseline keeps in context (typical SKILL.md size).
   const SKILL_DOC = [

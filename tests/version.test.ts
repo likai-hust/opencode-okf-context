@@ -11,6 +11,7 @@ import { test, expect } from "bun:test";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { renderManifest } from "../src/indexing.js";
+import { DEFAULT_CONFIG } from "../src/config.js";
 import { PLUGIN_VERSION } from "../src/version.js";
 
 const PROJECT = join(import.meta.dir, "..");
@@ -31,6 +32,6 @@ test("manifest self-reports the plugin version", () => {
       origin: "config" as const,
     },
   ];
-  const manifest = renderManifest(bundles as any, 2000);
+  const manifest = renderManifest(bundles as any, DEFAULT_CONFIG.disclosure);
   expect(manifest).toContain(`opencode-okf-context v${PLUGIN_VERSION}`);
 });

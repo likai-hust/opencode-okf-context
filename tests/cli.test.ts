@@ -238,12 +238,38 @@ describe("okf CLI — write gating", () => {
 });
 
 describe("okf CLI — manifest + smoke", () => {
-  test("manifest uses CLI commands and never mentions okf_unload", async () => {
+  test("manifest inlines the index with CLI commands and never mentions okf_unload", async () => {
     const c = capture();
     expect(await runCli(["manifest"], c.io, UNLOAD)).toBe(0);
-    expect(c.out()).toContain("okf search");
-    expect(c.out()).toContain("unload-bundle");
-    expect(c.out()).not.toContain("okf_unload");
+    const out = c.out();
+    expect(out).toContain("okf search");
+    expect(out).toContain("unload-bundle");
+    // The index is inlined here too — `okf manifest` exists to be pasted into the rule
+    // file of an agent that has no plugin, so it carries the same content signal.
+    expect(out).toContain("## unload-bundle (40 concepts, has log)");
+    expect(out).toContain("- active_customers [Metric] — Distinct customers with at least one order");
+    expect(out).toContain('(id: metrics/active_customers)');
+    expect(out).toContain("more concepts → okf list --bundle unload-bundle");
+    expect(out).not.toContain("Start: okf list");
+    // Load-bearing contract, now including the "+N more" pointer: never okf_unload.
+    expect(out).not.toContain("okf_unload");
+  });
+
+  test("manifest honors disclosure.inlineIndex:false from the project's .okf.jsonc", async () => {
+    const dir = await cloneUnloadBundle();
+    try {
+      const { writeFile } = await import("node:fs/promises");
+      const { basename } = await import("node:path");
+      await writeFile(join(dir, ".okf.jsonc"), '{ "disclosure": { "inlineIndex": false } }');
+      const c = capture();
+      expect(await runCli(["manifest"], c.io, dir)).toBe(0);
+      const out = c.out();
+      expect(out).toContain(`Start: okf list --bundle ${basename(dir)}`);
+      expect(out).not.toContain("- active_customers [Metric]");
+      expect(out).not.toContain("okf_unload");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   test("spawn smoke: bun src/cli.ts read runs end-to-end", async () => {

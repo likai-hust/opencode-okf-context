@@ -14,7 +14,8 @@ import { toPosix } from "./discovery.js";
 import { listTypedConceptsForIndex, listSubdirsForIndex, describeConcept, relPathFor } from "./registry.js";
 import { extractLinks } from "./validate.js";
 import { PLUGIN_VERSION } from "./version.js";
-import type { Bundle } from "./types.js";
+import type { DisclosureConfig } from "./config.js";
+import type { Bundle, Concept } from "./types.js";
 
 /**
  * Render a directory index for display in okf_list.
@@ -100,10 +101,98 @@ function filterUntypedLinks(authored: string, bundle: Bundle, dirRel: string): s
   return out.join("\n").trim();
 }
 
-/** Render a top-level bundle manifest (bundle names + concept counts + root index hint). */
-export function renderManifest(bundles: Bundle[], maxChars: number): string {
-  const lines: string[] = [
-    "# OKF knowledge bundles available",
+/**
+ * Lay out a manifest under a character budget: the fixed `head`, then one section per
+ * bundle (header + index lines). Degradation is by whole lines — never a mid-line slice,
+ * which used to cut the bundle list itself when the budget ran out.
+ *
+ * Two passes over the BUDGET (the layout stays section-by-section): every bundle header
+ * is placed before any index line, so a large first bundle can never hide the existence
+ * of the others; index lines then fill what is left, up to `maxIndexConcepts` per
+ * bundle. A cut index ends with a "+N more" pointer built by `listCmd(bundle)`; in
+ * counts mode (`inlineIndex: false`) that pointer is the only line under each header.
+ */
+export function layoutManifest(
+  bundles: Bundle[],
+  d: DisclosureConfig,
+  head: string[],
+  listCmd: (b: Bundle) => string,
+): string {
+  const max = Math.max(1, Math.floor(d.maxManifestChars) || 1);
+  let used = 0;
+  const fits = (n: number) => used + n <= max;
+
+  // The head is fixed, but a tiny budget still drops whole lines rather than slicing.
+  const headLines: string[] = [];
+  for (const l of head) {
+    if (headLines.length > 0 && !fits(l.length + 1)) break;
+    headLines.push(l);
+    used += l.length + 1;
+  }
+  if (headLines.length < head.length) return headLines.join("\n") + "\n";
+
+  const sections: Array<{ header: string; lines: string[] }> = [];
+  for (const b of bundles) {
+    const header = `## ${b.name} (${b.concepts.size} concepts${b.hasLog ? ", has log" : ""})`;
+    const hint = d.inlineIndex ? "" : `Start: ${listCmd(b)}\n`;
+    const cost = header.length + 1 + hint.length + 1; // + the blank line closing the section
+    if (!fits(cost)) break;
+    used += cost;
+    sections.push({ header, lines: d.inlineIndex ? [] : [`Start: ${listCmd(b)}`] });
+  }
+
+  if (d.inlineIndex) {
+    sections.forEach((s, i) => {
+      const b = bundles[i]!;
+      const cs = manifestConcepts(b);
+      const cap = Math.min(Math.max(0, Math.floor(d.maxIndexConcepts) || 0), cs.length);
+      const more = (n: number) => `- … +${n} more concepts → ${listCmd(b)}`;
+      // Any concept after the current one may end up behind a "+N more" line — keep room for it.
+      const reserve = more(cs.length).length + 1;
+      let shown = 0;
+      for (; shown < cap; shown++) {
+        const line = manifestConceptLine(cs[shown]!);
+        const need = line.length + 1 + (shown + 1 < cs.length ? reserve : 0);
+        if (!fits(need)) break;
+        used += line.length + 1;
+        s.lines.push(line);
+      }
+      if (shown < cs.length && fits(reserve)) {
+        used += reserve;
+        s.lines.push(more(cs.length - shown));
+      }
+    });
+  }
+
+  const body = sections.map((s) => [s.header, ...s.lines, ""].join("\n")).join("\n");
+  return headLines.join("\n") + "\n" + body;
+}
+
+/** One index line for the manifest: the L1 descriptor, plus the id when the title hides it. */
+function manifestConceptLine(c: Concept): string {
+  const idHint = c.title && c.title !== c.id ? `  (id: ${c.id})` : "";
+  return `- ${describeConcept(c)}${idHint}`;
+}
+
+/**
+ * A bundle's typed concepts in manifest order: alphabetically by displayed name, so the
+ * index reads like a glossary and a per-bundle cap cuts the alphabet's tail, not whole
+ * sub-directories (sorting by id would drop `tables/*` last in a `glossary/`-first bundle).
+ */
+function manifestConcepts(b: Bundle): Concept[] {
+  return [...b.concepts.values()]
+    .filter((c) => c.type !== undefined && c.type !== "")
+    .sort((x, y) => {
+      const nx = (x.title ?? x.id).toLowerCase();
+      const ny = (y.title ?? y.id).toLowerCase();
+      return nx < ny ? -1 : nx > ny ? 1 : x.id < y.id ? -1 : x.id > y.id ? 1 : 0;
+    });
+}
+
+/** Render the L0 manifest (bundle list + inlined index) for the system prompt. */
+export function renderManifest(bundles: Bundle[], d: DisclosureConfig): string {
+  const head = [
+    `# OKF knowledge bundles available (opencode-okf-context v${PLUGIN_VERSION})`,
     "",
     "Trigger the okf_* tools whenever you need domain knowledge — in BOTH situations:",
     "- (reactive) the user asks to understand/explain a concept, metric, table, or term;",
@@ -123,21 +212,18 @@ export function renderManifest(bundles: Bundle[], maxChars: number): string {
     "- Already know the concept id → okf_read directly",
     "- Impact / dependency analysis → okf_refs(id) (who references X / what X references)",
     "",
-    "Knowledge loads progressively: okf_list shows titles+descriptions (cheap); okf_read",
-    "loads full text. Loaded concepts auto-unload after a few turns — call okf_unload to",
-    "release sooner, okf_read to reload.",
-    "",
-    `Plugin: opencode-okf-context v${PLUGIN_VERSION}`,
+    ...(d.inlineIndex
+      ? [
+          "Each bundle below lists its concepts (title — description, cheap); okf_list shows",
+          "the rest. okf_read loads full text. Loaded concepts auto-unload after a few turns —",
+          "call okf_unload to release sooner, okf_read to reload.",
+        ]
+      : [
+          "Knowledge loads progressively: okf_list shows titles+descriptions (cheap); okf_read",
+          "loads full text. Loaded concepts auto-unload after a few turns — call okf_unload to",
+          "release sooner, okf_read to reload.",
+        ]),
     "",
   ];
-  let budget = maxChars - lines.join("\n").length;
-  for (const b of bundles) {
-    const header = `## ${b.name} (${b.concepts.size} concepts${b.hasLog ? ", has log" : ""})`;
-    const hint = `Start: okf_list(bundle: "${b.name}")`;
-    const entry = `${header}\n${hint}`;
-    if (budget < entry.length + 2) break;
-    lines.push(entry, "");
-    budget -= entry.length + 2;
-  }
-  return lines.join("\n").slice(0, maxChars) + "\n";
+  return layoutManifest(bundles, d, head, (b) => `okf_list(bundle: "${b.name}")`);
 }

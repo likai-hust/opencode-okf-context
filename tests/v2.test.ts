@@ -462,6 +462,29 @@ describe("transformV2Context", () => {
     expect(event.system[1]!.text).toContain("okf_list");
   });
 
+  test("the 2.x entry delivers the INLINED INDEX in the system part, and honors inlineIndex:false", () => {
+    const run = (over: Partial<typeof DEFAULT_CONFIG.disclosure>) => {
+      const cfg = { ...DEFAULT_CONFIG, disclosure: { ...DEFAULT_CONFIG.disclosure, ...over } };
+      const event: V2ContextEvent = { sessionID: "s9", system: [], messages: [user()] };
+      transformV2Context(event, cfg, BUNDLES, new PluginState());
+      return event.system.map((p) => (p as { text?: string }).text ?? "").join("\n");
+    };
+    // Same content the 1.x hook and the DSH section ship — pinned so no adapter can
+    // silently regress to a counts-only header.
+    const inline = run({});
+    expect(inline).toContain("- tables/customers [T] — desc tables/customers");
+    expect(inline).toContain("- tables/orders [T] — desc tables/orders");
+    expect(inline).not.toContain("Start: okf_list");
+    expect(inline.length).toBeLessThanOrEqual(DEFAULT_CONFIG.disclosure.maxManifestChars);
+    const counts = run({ inlineIndex: false });
+    expect(counts).toContain('Start: okf_list(bundle: "b")');
+    expect(counts).not.toContain("- tables/customers [T]");
+    const capped = run({ maxIndexConcepts: 1 });
+    expect(capped).toContain("- tables/customers [T] — desc tables/customers");
+    expect(capped).toContain('+1 more concepts → okf_list(bundle: "b")');
+    expect(capped).not.toContain("- tables/orders [T]");
+  });
+
   test("no bundles: nothing is appended and the message array is left as is", () => {
     const event = { sessionID: "s9", system: [], messages: [user()] };
     const before = event.messages;

@@ -8,6 +8,8 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { discoverBundles, parseConcept, conceptIdFromRelPath, isConceptFile, indexDeclaresBundle } from "../src/discovery.js";
 import { splitFrontmatter, serializeDoc } from "../src/frontmatter.js";
+import { renderManifest } from "../src/indexing.js";
+import type { Bundle } from "../src/types.js";
 import {
   mergeConfig,
   DEFAULT_CONFIG,
@@ -196,6 +198,46 @@ test("loadCliConfig reads .agents + .okf.jsonc; write.enabled counts from either
     } finally {
       await rm(dir2, { recursive: true, force: true });
     }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+// The manifest guards build a DisclosureConfig by hand. This proves the keys also survive
+// the real path — okf.jsonc → stripJsonc → mergeConfig (deep-merged over the defaults) →
+// renderManifest — and that a later layer can flip one key without dropping its siblings.
+test("disclosure keys flow from okf.jsonc through mergeConfig into the manifest", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "okf-disc-"));
+  try {
+    await writeFile(join(dir, "shared.jsonc"), '{ "disclosure": { "inlineIndex": false, "maxIndexConcepts": 1 } }');
+    await writeFile(join(dir, "host.jsonc"), '{ "disclosure": { "inlineIndex": true } }');
+    const bundles = [
+      {
+        name: "kb", root: "/x", indexDirs: new Set(["."]), hasLog: false, origin: "config" as const,
+        concepts: new Map(["a", "b", "c"].map((id) => [id, {
+          id, path: `/x/${id}.md`, relPath: `${id}.md`, frontmatter: {}, body: "x",
+          type: "T", title: id, description: `d ${id}`, tags: [],
+        }])),
+      } as Bundle,
+    ];
+    const indexLines = (m: string) => m.split("\n").filter((l) => l.startsWith("- ") && /\[T\]/.test(l));
+
+    const counts = await loadConfigFromPaths([join(dir, "shared.jsonc")]);
+    expect(counts.disclosure.inlineIndex).toBe(false);
+    expect(counts.disclosure.maxIndexConcepts).toBe(1);
+    // Untouched keys are inherited from the defaults, not clobbered by the partial layer.
+    expect(counts.disclosure.maxManifestChars).toBe(DEFAULT_CONFIG.disclosure.maxManifestChars);
+    expect(counts.disclosure.injectManifest).toBe(true);
+    const m1 = renderManifest(bundles, counts.disclosure);
+    expect(m1).toContain('Start: okf_list(bundle: "kb")');
+    expect(indexLines(m1)).toEqual([]);
+
+    const layered = await loadConfigFromPaths([join(dir, "shared.jsonc"), join(dir, "host.jsonc")]);
+    expect(layered.disclosure).toEqual({ ...DEFAULT_CONFIG.disclosure, inlineIndex: true, maxIndexConcepts: 1 });
+    const m2 = renderManifest(bundles, layered.disclosure);
+    expect(indexLines(m2)).toEqual(["- a [T] — d a"]); // the cap from the lower layer survives
+    expect(m2).toContain('+2 more concepts → okf_list(bundle: "kb")');
+    expect(m2).not.toContain("Start: okf_list");
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
